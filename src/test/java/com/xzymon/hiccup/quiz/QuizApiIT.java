@@ -1,0 +1,245 @@
+package com.xzymon.hiccup.quiz;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import com.jayway.jsonpath.JsonPath;
+import com.xzymon.hiccup.IntegrationTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.web.servlet.ResultActions;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class QuizApiIT extends IntegrationTest {
+
+	private ResultActions create(String body) throws Exception {
+		return mvc.perform(post("/api/sessions").contentType(APPLICATION_JSON).content(body));
+	}
+
+	private String created(String body) throws Exception {
+		return create(body).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+	}
+
+	private ResultActions answer(Object sessionId, Object questionId, String body) throws Exception {
+		return mvc.perform(post("/api/sessions/{s}/questions/{q}/answer", sessionId, questionId)
+				.contentType(APPLICATION_JSON).content(body));
+	}
+
+	private long optionId(Object questionId, boolean correct) {
+		return jdbc.sql("SELECT id FROM question_option WHERE question_id = :q AND is_correct = :c LIMIT 1")
+				.param("q", questionId).param("c", correct).query(Long.class).single();
+	}
+
+	@Test
+	void createsSessionWithDefaultsAndHidesCorrectOption() throws Exception {
+		String json = create("""
+				{"exerciseTypes": ["ROMAJI_TO_KANA", "KANA_TO_ROMAJI"]}""")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.questions", hasSize(20)))
+				.andExpect(jsonPath("$.finishedAt").doesNotExist())
+				.andExpect(jsonPath("$.questions[0].ordinal").value(1))
+				.andExpect(jsonPath("$.questions[0].options", hasSize(4)))
+				.andExpect(jsonPath("$.questions[0].result").doesNotExist())
+				.andReturn().getResponse().getContentAsString();
+		assertThat(json).doesNotContain("orrect");
+		Object id = JsonPath.read(json, "$.id");
+		create("""
+				{"exerciseTypes": ["ROMAJI_TO_KANA"]}""")
+				.andExpect(header().string("Location", "/api/sessions/" + (((Number) id).longValue() + 1)));
+	}
+
+	/** Dla całego słownika: komplet różnych opcji i dokładnie jedna, która pasuje do pytania. */
+	@ParameterizedTest
+	@ValueSource(strings = { "ROMAJI_TO_KANA", "KANA_TO_ROMAJI", "PL_TO_WORD", "WORD_TO_ROMAJI" })
+	void everyQuestionIsUnambiguous(String type) throws Exception {
+		Set<String> asked = new HashSet<>();
+		for (int i = 0; i < 2; i++) {
+			String json = created("""
+					{"exerciseTypes": ["%s"], "questionCount": 100, "includeLockedWords": true}""".formatted(type));
+			List<Map<String, Object>> questions = JsonPath.read(json, "$.questions");
+			assertThat(questions).isNotEmpty();
+			for (Map<String, Object> question : questions) {
+				List<String> labels = JsonPath.read(question, "$.options[*].label");
+				assertThat(labels).as("%s", question).hasSize(type.contains("WORD") ? 3 : 4).doesNotHaveDuplicates();
+				asked.add((String) question.get("prompt"));
+			}
+			// opanowane i jeszcze nie do powtórki, więc druga sesja bierze resztę słownika
+			questions.forEach(q -> jdbc.sql("""
+					INSERT INTO user_progress (user_id, exercise_type, kana_id, word_id, attempts, correct, next_due_at)
+					SELECT user_id, exercise_type, kana_id, word_id, 1, 1, now() + interval '1 day' FROM question WHERE id = :q
+					ON CONFLICT DO NOTHING""").param("q", q.get("id")).update());
+		}
+		// 104 znaki, ale じ/ぢ, ず/づ mają wspólne romaji; 109 słów
+		assertThat(asked).hasSize(switch (type) {
+			case "ROMAJI_TO_KANA" -> 102;
+			case "KANA_TO_ROMAJI" -> 104;
+			default -> 109;
+		});
+		assertThat(jdbc.sql("SELECT count(*) FROM question_option GROUP BY question_id, is_correct HAVING is_correct AND count(*) <> 1")
+				.query(Long.class).list()).isEmpty();
+		assertThat(jdbc.sql("""
+				SELECT count(*) FROM question q
+				JOIN question_option o ON o.question_id = q.id AND NOT o.is_correct
+				JOIN kana asked ON asked.id = q.kana_id
+				JOIN kana shown ON shown.id = o.option_kana_id
+				WHERE asked.romaji = shown.romaji""").query(Long.class).single()).isZero();
+		assertThat(jdbc.sql("""
+				SELECT count(*) FROM question q
+				JOIN question_option o ON o.question_id = q.id AND NOT o.is_correct
+				JOIN word_translation asked ON asked.word_id = q.word_id
+				JOIN word_translation shown ON shown.word_id = o.option_word_id
+				WHERE asked.text = shown.text""").query(Long.class).single()).isZero();
+	}
+
+	@Test
+	void answersQuestionsAndResumesSession() throws Exception {
+		String json = created("""
+				{"exerciseTypes": ["KANA_TO_ROMAJI"], "questionCount": 5, "kanaOptionCount": 3}""");
+		Object session = JsonPath.read(json, "$.id");
+		List<Object> ids = JsonPath.read(json, "$.questions[*].id");
+		long good = optionId(ids.get(0), true);
+		long bad = optionId(ids.get(1), false);
+
+		answer(session, ids.get(0), "{\"optionId\": %d, \"responseMs\": 1000}".formatted(good))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.correct").value(true))
+				.andExpect(jsonPath("$.correctOptionId").value(good))
+				.andExpect(jsonPath("$.feedback.translations").doesNotExist());
+		answer(session, ids.get(1), "{\"optionId\": %d, \"responseMs\": 3000}".formatted(bad))
+				.andExpect(jsonPath("$.correct").value(false))
+				.andExpect(jsonPath("$.chosenOptionId").value(bad));
+		answer(session, ids.get(2), "{\"responseMs\": 2000}")
+				.andExpect(jsonPath("$.correct").value(false))
+				.andExpect(jsonPath("$.chosenOptionId").doesNotExist());
+
+		mvc.perform(get("/api/sessions/{id}", session)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.questions[0].result.correct").value(true))
+				.andExpect(jsonPath("$.questions[3].result").doesNotExist());
+
+		mvc.perform(post("/api/sessions/{id}/finish", session)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.questionCount").value(5))
+				.andExpect(jsonPath("$.answeredCount").value(3))
+				.andExpect(jsonPath("$.correctCount").value(1))
+				.andExpect(jsonPath("$.avgResponseMs").value(2000))
+				.andExpect(jsonPath("$.mistakes", hasSize(2)))
+				.andExpect(jsonPath("$.mistakes[1].chosenLabel").doesNotExist());
+		String first = finishedAt(session);
+		assertThat(finishedAt(session)).isEqualTo(first);
+
+		answer(session, ids.get(3), "{\"responseMs\": 1}").andExpect(status().isConflict())
+				.andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+	}
+
+	private String finishedAt(Object session) throws Exception {
+		return JsonPath.read(mvc.perform(post("/api/sessions/{id}/finish", session)).andReturn().getResponse()
+				.getContentAsString(), "$.finishedAt");
+	}
+
+	@Test
+	void feedbackShowsKunreiOnlyWhenDifferent() throws Exception {
+		String json = created("""
+				{"exerciseTypes": ["WORD_TO_ROMAJI"], "questionCount": 100, "includeLockedWords": true}""");
+		Object session = JsonPath.read(json, "$.id");
+		for (String word : List.of("ちかてつ", "ねこ")) {
+			List<Object> ids = JsonPath.read(json, "$.questions[?(@.prompt == '" + word + "')].id");
+			if (ids.isEmpty()) {
+				continue; // sesja mieści 100 ze 109 słów
+			}
+			ResultActions result = answer(session, ids.getFirst(), "{\"responseMs\": 1}").andExpect(status().isOk());
+			if (word.equals("ねこ")) {
+				result.andExpect(jsonPath("$.feedback.romajiKunrei").doesNotExist())
+						.andExpect(jsonPath("$.feedback.translations[0]").value("kot"));
+			}
+			else {
+				result.andExpect(jsonPath("$.feedback.romajiKunrei").value("tikatetu"));
+			}
+		}
+	}
+
+	@Test
+	void rejectsWrongRequests() throws Exception {
+		create("{\"exerciseTypes\": [], \"questionCount\": 3}").andExpect(status().isBadRequest())
+				.andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+				.andExpect(jsonPath("$.errors", hasSize(2)));
+		create("{\"exerciseTypes\": [\"NOPE\"]}").andExpect(status().isBadRequest());
+		mvc.perform(get("/api/sessions").param("size", "0")).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[0].field").value("size"));
+		mvc.perform(get("/api/sessions/999")).andExpect(status().isNotFound())
+				.andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+
+		String json = created("{\"exerciseTypes\": [\"KANA_TO_ROMAJI\"], \"questionCount\": 5}");
+		Object session = JsonPath.read(json, "$.id");
+		List<Object> ids = JsonPath.read(json, "$.questions[*].id");
+		answer(session, ids.get(0), "{\"optionId\": %d, \"responseMs\": 1}".formatted(optionId(ids.get(1), true)))
+				.andExpect(status().isBadRequest());
+		answer(session, 999999, "{\"responseMs\": 1}").andExpect(status().isNotFound());
+		answer(session, ids.get(0), "{\"responseMs\": -1}").andExpect(status().isBadRequest());
+		answer(session, ids.get(0), "{}").andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void acceptsOnlyOneOfConcurrentAnswers() throws Exception {
+		String json = created("{\"exerciseTypes\": [\"KANA_TO_ROMAJI\"], \"questionCount\": 5}");
+		Object session = JsonPath.read(json, "$.id");
+		Object question = JsonPath.read(json, "$.questions[0].id");
+		Callable<Integer> call = () -> answer(session, question, "{\"responseMs\": 1}").andReturn().getResponse().getStatus();
+		try (ExecutorService executor = Executors.newFixedThreadPool(4)) {
+			List<Integer> statuses = executor.invokeAll(List.of(call, call, call, call)).stream()
+					.map(Future::resultNow).sorted().toList();
+			assertThat(statuses).containsExactly(200, 409, 409, 409);
+		}
+		assertThat(jdbc.sql("SELECT attempts FROM user_progress").query(Integer.class).list()).containsExactly(1);
+	}
+
+	@Test
+	void wordsAreLockedUntilTheirKanaAreLearned() throws Exception {
+		String body = "{\"exerciseTypes\": [\"PL_TO_WORD\"], \"questionCount\": 10}";
+		create(body).andExpect(status().isUnprocessableContent())
+				.andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+		learnAllKana();
+		create(body).andExpect(status().isCreated()).andExpect(jsonPath("$.questions", hasSize(10)));
+	}
+
+	@Test
+	void respectsKanaCategoriesAndTopics() throws Exception {
+		String kana = created("""
+				{"exerciseTypes": ["KANA_TO_ROMAJI"], "questionCount": 20, "kanaCategories": ["HANDAKUTEN"]}""");
+		Set<String> prompts = new HashSet<>(JsonPath.<List<String>>read(kana, "$.questions[*].prompt"));
+		assertThat(prompts).containsExactlyInAnyOrder("ぱ", "ぴ", "ぷ", "ぺ", "ぽ");
+
+		int topic = jdbc.sql("SELECT id FROM topic WHERE name = 'liczby'").query(Integer.class).single();
+		create("""
+				{"exerciseTypes": ["PL_TO_WORD"], "questionCount": 50, "topicIds": [%d], "includeLockedWords": true}"""
+				.formatted(topic)).andExpect(jsonPath("$.questions", hasSize(11)));
+	}
+
+	@Test
+	void listsSessionsFromNewest() throws Exception {
+		mvc.perform(get("/api/sessions")).andExpect(status().isOk()).andExpect(jsonPath("$.items", hasSize(0)));
+		created("{\"exerciseTypes\": [\"KANA_TO_ROMAJI\"], \"questionCount\": 5}");
+		String newest = created("{\"exerciseTypes\": [\"ROMAJI_TO_KANA\"], \"questionCount\": 6}");
+		mvc.perform(get("/api/sessions").param("size", "1")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalItems").value(2))
+				.andExpect(jsonPath("$.items", hasSize(1)))
+				.andExpect(jsonPath("$.items[0].id").value(JsonPath.<Object>read(newest, "$.id")))
+				.andExpect(jsonPath("$.items[0].questionCount").value(6))
+				.andExpect(jsonPath("$.items[0].answeredCount").value(0));
+	}
+
+}

@@ -1,0 +1,6 @@
+plugins {
+	// pobiera JDK 25 dla toolchaina, jeśli nie ma go lokalnie
+	id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = 'hiccup'

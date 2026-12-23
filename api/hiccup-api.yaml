@@ -1,0 +1,714 @@
+openapi: 3.1.0
+
+info:
+  title: Hiccup API
+  version: 0.1.0
+  summary: Nauka hiragany i podstawowych słówek japońskich.
+  description: |
+    Kontrakt REST API aplikacji Hiccup (API-first: z tego pliku generowany jest kod backendu
+    i klient frontendu).
+
+    Konwencje:
+    - Zapis romaji: **Hepburn** jako zapis główny (`romaji`), **Kunrei** jako informacja dodatkowa
+      (`romajiKunrei`). Długie samogłoski zawsze znak po znaku (`ou`, `aa`), bez makronów.
+    - Pole opcjonalne, którego nie ma w odpowiedzi, oznacza "brak wartości" (zamiast `null`).
+    - Błędy zwracane są w formacie Problem Details (RFC 9457), `application/problem+json`.
+    - Daty i czasy w formacie ISO 8601 (UTC).
+
+servers:
+  - url: http://localhost:8080
+    description: Lokalny backend
+
+tags:
+  - name: Catalog
+    description: Dane słownikowe (znaki, słówka, tematy); tylko odczyt.
+  - name: Quiz
+    description: Sesje ćwiczeń, pytania i odpowiedzi.
+  - name: Progress
+    description: Postępy w nauce i analiza pomyłek.
+
+paths:
+  # ───────────────────────────── Catalog ─────────────────────────────
+  /api/kana:
+    get:
+      tags: [Catalog]
+      operationId: listKana
+      summary: Lista znaków
+      description: Znaki posortowane wg `sortOrder` (kolejność nauki).
+      parameters:
+        - $ref: '#/components/parameters/ScriptParam'
+        - name: category
+          in: query
+          description: Filtr kategorii; można podać kilka razy.
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/KanaCategory' }
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: Lista znaków
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Kana' }
+
+  /api/words:
+    get:
+      tags: [Catalog]
+      operationId: listWords
+      summary: Lista słówek
+      parameters:
+        - name: topicId
+          in: query
+          description: Tylko słowa z danego tematu.
+          schema: { type: integer, format: int32 }
+        - name: containsKanaId
+          in: query
+          description: Tylko słowa zawierające dany znak.
+          schema: { type: integer, format: int32 }
+      responses:
+        '200':
+          description: Lista słówek
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Word' }
+
+  /api/topics:
+    get:
+      tags: [Catalog]
+      operationId: listTopics
+      summary: Lista tematów słówek
+      responses:
+        '200':
+          description: Lista tematów
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Topic' }
+
+  # ───────────────────────────── Quiz ─────────────────────────────
+  /api/sessions:
+    post:
+      tags: [Quiz]
+      operationId: createSession
+      summary: Rozpoczęcie sesji ćwiczeń
+      description: |
+        Serwer wybiera elementy do ćwiczenia (najpierw zaległe powtórki, potem słabe elementy,
+        na końcu nowe), dobiera błędne odpowiedzi i zwraca od razu wszystkie pytania sesji.
+        Opcje **nie** zawierają informacji, która jest poprawna.
+
+        Jeśli dostępnych elementów jest mniej niż `questionCount`, sesja ma mniej pytań.
+        Jeśli nie ma żadnych (np. ćwiczenia ze słówek, gdy żadne słowo nie jest jeszcze
+        odblokowane, a `includeLockedWords` = false), zwracany jest błąd 422.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateSessionRequest' }
+      responses:
+        '201':
+          description: Sesja utworzona
+          headers:
+            Location:
+              description: Adres utworzonej sesji.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/UnprocessableContent' }
+    get:
+      tags: [Quiz]
+      operationId: listSessions
+      summary: Historia sesji
+      description: Sesje od najnowszej.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Strona listy sesji
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionPage' }
+
+  /api/sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionIdParam'
+    get:
+      tags: [Quiz]
+      operationId: getSession
+      summary: Stan sesji
+      description: |
+        Pozwala wznowić sesję (np. po odświeżeniu strony). Pytania, na które już odpowiedziano,
+        zawierają pole `result`.
+      responses:
+        '200':
+          description: Sesja
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/sessions/{sessionId}/questions/{questionId}/answer:
+    parameters:
+      - $ref: '#/components/parameters/SessionIdParam'
+      - $ref: '#/components/parameters/QuestionIdParam'
+    post:
+      tags: [Quiz]
+      operationId: answerQuestion
+      summary: Odpowiedź na pytanie
+      description: |
+        Zapisuje odpowiedź, aktualizuje postęp i zwraca wynik z informacją zwrotną
+        (poprawna opcja, zapis Hepburna i Kunrei, tłumaczenie).
+        Brak `optionId` oznacza pominięcie pytania (liczone jako błędna odpowiedź).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnswerRequest' }
+      responses:
+        '200':
+          description: Wynik odpowiedzi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnswerResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Na pytanie już odpowiedziano albo sesja jest zakończona.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/sessions/{sessionId}/finish:
+    parameters:
+      - $ref: '#/components/parameters/SessionIdParam'
+    post:
+      tags: [Quiz]
+      operationId: finishSession
+      summary: Zakończenie sesji
+      description: |
+        Zamyka sesję i zwraca podsumowanie. Pytania bez odpowiedzi pozostają bez odpowiedzi
+        (nie wpływają na postęp). Wywołanie na już zakończonej sesji zwraca to samo podsumowanie.
+      responses:
+        '200':
+          description: Podsumowanie sesji
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionSummary' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/sessions/{sessionId}/summary:
+    parameters:
+      - $ref: '#/components/parameters/SessionIdParam'
+    get:
+      tags: [Quiz]
+      operationId: getSessionSummary
+      summary: Podsumowanie sesji
+      description: Podsumowanie także dla sesji jeszcze niezakończonej (stan na teraz).
+      responses:
+        '200':
+          description: Podsumowanie sesji
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionSummary' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────────── Progress ─────────────────────────────
+  /api/progress/summary:
+    get:
+      tags: [Progress]
+      operationId: getProgressSummary
+      summary: Ogólny postęp
+      responses:
+        '200':
+          description: Ogólny postęp
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgressSummary' }
+
+  /api/progress/kana:
+    get:
+      tags: [Progress]
+      operationId: getKanaProgress
+      summary: Postęp dla każdego znaku
+      description: Wszystkie znaki (także jeszcze niećwiczone), np. do mapy cieplnej na tabeli gojūon.
+      parameters:
+        - $ref: '#/components/parameters/ScriptParam'
+      responses:
+        '200':
+          description: Postęp dla znaków
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/KanaProgress' }
+
+  /api/progress/words:
+    get:
+      tags: [Progress]
+      operationId: getWordProgress
+      summary: Postęp dla każdego słowa
+      parameters:
+        - name: topicId
+          in: query
+          schema: { type: integer, format: int32 }
+      responses:
+        '200':
+          description: Postęp dla słówek
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WordProgress' }
+
+  /api/progress/confusions:
+    get:
+      tags: [Progress]
+      operationId: getConfusions
+      summary: Najczęstsze pomyłki
+      description: Pary (o co pytano → co wybrałem), od najczęstszej.
+      parameters:
+        - name: exerciseType
+          in: query
+          description: Filtr typu ćwiczenia; można podać kilka razy.
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/ExerciseType' }
+          style: form
+          explode: true
+        - name: since
+          in: query
+          description: Tylko pomyłki od tego momentu.
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Lista pomyłek
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Confusion' }
+
+components:
+  parameters:
+    SessionIdParam:
+      name: sessionId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    QuestionIdParam:
+      name: questionId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    ScriptParam:
+      name: script
+      in: query
+      schema:
+        $ref: '#/components/schemas/Script'
+        default: HIRAGANA
+    PageParam:
+      name: page
+      in: query
+      description: Numer strony, od 0.
+      schema: { type: integer, format: int32, minimum: 0, default: 0 }
+    SizeParam:
+      name: size
+      in: query
+      schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    BadRequest:
+      description: Niepoprawne żądanie (walidacja).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Nie znaleziono zasobu.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnprocessableContent:
+      description: Żądanie poprawne, ale nie da się go zrealizować (np. brak elementów do ćwiczenia).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    # ───────────── wspólne ─────────────
+    Problem:
+      type: object
+      description: Problem Details (RFC 9457).
+      properties:
+        type:     { type: string, format: uri, default: about:blank }
+        title:    { type: string }
+        status:   { type: integer, format: int32 }
+        detail:   { type: string }
+        instance: { type: string, format: uri }
+        errors:
+          type: array
+          description: Szczegóły błędów walidacji (rozszerzenie).
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:   { type: string }
+              message: { type: string }
+
+    Script:
+      type: string
+      enum: [HIRAGANA, KATAKANA]
+
+    KanaCategory:
+      type: string
+      description: |
+        - `BASIC`: 46 podstawowych znaków
+        - `DAKUTEN`: z dakuten (が, ざ, だ, ば)
+        - `HANDAKUTEN`: z handakuten (ぱ)
+        - `YOON`: kombinacje z małym ゃ/ゅ/ょ (きゃ)
+      enum: [BASIC, DAKUTEN, HANDAKUTEN, YOON]
+
+    ExerciseType:
+      type: string
+      description: |
+        - `ROMAJI_TO_KANA`: sylaba w romaji → wybór znaku
+        - `KANA_TO_ROMAJI`: znak → wybór sylaby w romaji
+        - `PL_TO_WORD`: słowo po polsku → wybór słowa w hiraganie
+        - `WORD_TO_ROMAJI`: słowo w hiraganie → wybór zapisu w romaji
+      enum: [ROMAJI_TO_KANA, KANA_TO_ROMAJI, PL_TO_WORD, WORD_TO_ROMAJI]
+
+    TextKind:
+      type: string
+      description: Rodzaj tekstu, aby frontend mógł dobrać krój i rozmiar czcionki.
+      enum: [KANA, ROMAJI, POLISH]
+
+    Mastery:
+      type: string
+      description: |
+        Poziom opanowania elementu (wyliczany z pudełka Leitnera):
+        - `NEW`: jeszcze nie ćwiczony
+        - `LEARNING`: w trakcie nauki
+        - `LEARNED`: opanowany
+      enum: [NEW, LEARNING, LEARNED]
+
+    # ───────────── Catalog ─────────────
+    Kana:
+      type: object
+      required: [id, script, glyph, romaji, romajiKunrei, category, gojuonRow, sortOrder]
+      properties:
+        id:           { type: integer, format: int32 }
+        script:       { $ref: '#/components/schemas/Script' }
+        glyph:        { type: string, examples: [し] }
+        romaji:       { type: string, description: Hepburn, examples: [shi] }
+        romajiKunrei: { type: string, description: 'Kunrei (taki sam jak `romaji`, gdy brak różnicy)', examples: [si] }
+        category:     { $ref: '#/components/schemas/KanaCategory' }
+        gojuonRow:    { type: string, description: Rząd tabeli gojūon, examples: [sa] }
+        gojuonCol:    { type: string, description: Samogłoska (brak dla ん i yōon), examples: [i] }
+        sortOrder:    { type: integer, format: int32 }
+
+    Word:
+      type: object
+      required: [id, kana, romaji, romajiKunrei, translations, topicIds, difficulty]
+      properties:
+        id:           { type: integer, format: int32 }
+        kana:         { type: string, examples: [ちかてつ] }
+        romaji:       { type: string, description: Hepburn, examples: [chikatetsu] }
+        romajiKunrei: { type: string, description: Kunrei, examples: [tikatetu] }
+        translations:
+          type: array
+          description: Tłumaczenia na polski; pierwsze to tłumaczenie główne.
+          minItems: 1
+          items: { type: string }
+          examples: [[metro, kolej podziemna]]
+        topicIds:
+          type: array
+          items: { type: integer, format: int32 }
+        difficulty: { type: integer, format: int32, minimum: 1, maximum: 5 }
+        notes:      { type: string }
+
+    Topic:
+      type: object
+      required: [id, name, wordCount]
+      properties:
+        id:        { type: integer, format: int32 }
+        name:      { type: string, examples: [zwierzęta] }
+        wordCount: { type: integer, format: int32 }
+
+    # ───────────── Quiz ─────────────
+    CreateSessionRequest:
+      type: object
+      required: [exerciseTypes]
+      properties:
+        exerciseTypes:
+          type: array
+          description: Typy ćwiczeń w sesji; pytania różnych typów są przemieszane.
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ExerciseType' }
+        questionCount:
+          type: integer
+          format: int32
+          minimum: 5
+          maximum: 100
+          default: 20
+        kanaOptionCount:
+          type: integer
+          format: int32
+          description: Liczba opcji w ćwiczeniach ze znaków.
+          minimum: 3
+          maximum: 4
+          default: 4
+        wordOptionCount:
+          type: integer
+          format: int32
+          description: Liczba opcji w ćwiczeniach ze słówek.
+          minimum: 2
+          maximum: 3
+          default: 3
+        kanaCategories:
+          type: array
+          description: Zakres znaków; brak = wszystkie kategorie.
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/KanaCategory' }
+        topicIds:
+          type: array
+          description: Zakres słówek; brak = wszystkie tematy.
+          uniqueItems: true
+          items: { type: integer, format: int32 }
+        includeLockedWords:
+          type: boolean
+          description: |
+            Czy w ćwiczeniach ze słówek używać też słów zawierających znaki, których jeszcze
+            nie opanowałem.
+          default: false
+
+    Session:
+      type: object
+      required: [id, exerciseTypes, startedAt, questions]
+      properties:
+        id:            { type: integer, format: int64 }
+        exerciseTypes:
+          type: array
+          items: { $ref: '#/components/schemas/ExerciseType' }
+        startedAt:     { type: string, format: date-time }
+        finishedAt:    { type: string, format: date-time, description: Brak = sesja trwa. }
+        questions:
+          type: array
+          description: Pytania w kolejności `ordinal`.
+          items: { $ref: '#/components/schemas/Question' }
+
+    Question:
+      type: object
+      required: [id, ordinal, exerciseType, prompt, promptKind, optionKind, options]
+      properties:
+        id:           { type: integer, format: int64 }
+        ordinal:      { type: integer, format: int32, description: 'Numer pytania w sesji, od 1.' }
+        exerciseType: { $ref: '#/components/schemas/ExerciseType' }
+        prompt:       { type: string, description: Treść pytania, examples: [ka, か, kot, ねこ] }
+        promptKind:   { $ref: '#/components/schemas/TextKind' }
+        optionKind:   { $ref: '#/components/schemas/TextKind' }
+        options:
+          type: array
+          description: Opcje w kolejności wyświetlania.
+          minItems: 2
+          maxItems: 4
+          items: { $ref: '#/components/schemas/QuestionOption' }
+        result:
+          $ref: '#/components/schemas/AnswerResult'
+          description: Obecne tylko wtedy, gdy na pytanie już odpowiedziano.
+
+    QuestionOption:
+      type: object
+      required: [id, label]
+      properties:
+        id:    { type: integer, format: int64 }
+        label: { type: string, examples: [か, ka, ねこ, neko] }
+
+    AnswerRequest:
+      type: object
+      required: [responseMs]
+      properties:
+        optionId:
+          type: integer
+          format: int64
+          description: Wybrana opcja; brak = pytanie pominięte.
+        responseMs:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Czas od wyświetlenia pytania do odpowiedzi, w milisekundach.
+
+    AnswerResult:
+      type: object
+      required: [correct, correctOptionId, feedback]
+      properties:
+        correct:         { type: boolean }
+        chosenOptionId:  { type: integer, format: int64, description: Brak = pytanie pominięte. }
+        correctOptionId: { type: integer, format: int64 }
+        feedback:        { $ref: '#/components/schemas/Feedback' }
+
+    Feedback:
+      type: object
+      description: Informacja pokazywana po odpowiedzi.
+      required: [kana, romaji]
+      properties:
+        kana:   { type: string, examples: [ちかてつ] }
+        romaji: { type: string, description: Hepburn, examples: [chikatetsu] }
+        romajiKunrei:
+          type: string
+          description: Kunrei; obecny tylko wtedy, gdy różni się od Hepburna.
+          examples: [tikatetu]
+        translations:
+          type: array
+          description: Tłumaczenia (tylko dla słówek).
+          items: { type: string }
+          examples: [[metro]]
+
+    SessionSummary:
+      type: object
+      required: [sessionId, startedAt, questionCount, answeredCount, correctCount, mistakes]
+      properties:
+        sessionId:     { type: integer, format: int64 }
+        startedAt:     { type: string, format: date-time }
+        finishedAt:    { type: string, format: date-time }
+        questionCount: { type: integer, format: int32 }
+        answeredCount: { type: integer, format: int32 }
+        correctCount:  { type: integer, format: int32 }
+        accuracy:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: correctCount / answeredCount; brak, gdy nie było odpowiedzi.
+        avgResponseMs: { type: integer, format: int32 }
+        mistakes:
+          type: array
+          items: { $ref: '#/components/schemas/Mistake' }
+
+    Mistake:
+      type: object
+      required: [questionId, exerciseType, prompt, correctLabel, feedback]
+      properties:
+        questionId:   { type: integer, format: int64 }
+        exerciseType: { $ref: '#/components/schemas/ExerciseType' }
+        prompt:       { type: string }
+        chosenLabel:  { type: string, description: Brak = pytanie pominięte. }
+        correctLabel: { type: string }
+        feedback:     { $ref: '#/components/schemas/Feedback' }
+
+    SessionListItem:
+      type: object
+      required: [id, exerciseTypes, startedAt, questionCount, answeredCount, correctCount]
+      properties:
+        id:            { type: integer, format: int64 }
+        exerciseTypes:
+          type: array
+          items: { $ref: '#/components/schemas/ExerciseType' }
+        startedAt:     { type: string, format: date-time }
+        finishedAt:    { type: string, format: date-time }
+        questionCount: { type: integer, format: int32 }
+        answeredCount: { type: integer, format: int32 }
+        correctCount:  { type: integer, format: int32 }
+
+    SessionPage:
+      type: object
+      required: [items, page, size, totalItems]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SessionListItem' }
+        page:       { type: integer, format: int32 }
+        size:       { type: integer, format: int32 }
+        totalItems: { type: integer, format: int64 }
+
+    # ───────────── Progress ─────────────
+    ProgressSummary:
+      type: object
+      required:
+        - kanaTotal
+        - kanaLearned
+        - kanaLearning
+        - wordsTotal
+        - wordsUnlocked
+        - wordsLearned
+        - dueNow
+        - answersTotal
+        - currentStreakDays
+      properties:
+        kanaTotal:     { type: integer, format: int32 }
+        kanaLearned:   { type: integer, format: int32 }
+        kanaLearning:  { type: integer, format: int32 }
+        wordsTotal:    { type: integer, format: int32 }
+        wordsUnlocked: { type: integer, format: int32, description: Słowa złożone wyłącznie z opanowanych znaków. }
+        wordsLearned:  { type: integer, format: int32 }
+        dueNow:        { type: integer, format: int32, description: Liczba elementów czekających na powtórkę. }
+        answersTotal:  { type: integer, format: int64 }
+        accuracyLast7Days:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Brak, gdy w ostatnich 7 dniach nie było odpowiedzi.
+        currentStreakDays:
+          type: integer
+          format: int32
+          description: Liczba kolejnych dni (do dziś lub wczoraj) z co najmniej jedną sesją.
+
+    ExerciseStats:
+      type: object
+      description: Statystyki elementu w jednym typie ćwiczenia.
+      required: [exerciseType, attempts, correct, currentStreak, leitnerBox]
+      properties:
+        exerciseType:  { $ref: '#/components/schemas/ExerciseType' }
+        attempts:      { type: integer, format: int32 }
+        correct:       { type: integer, format: int32 }
+        accuracy:      { type: number, format: double, minimum: 0, maximum: 1, description: 'Brak, gdy attempts = 0.' }
+        currentStreak: { type: integer, format: int32 }
+        leitnerBox:    { type: integer, format: int32, minimum: 0, maximum: 5 }
+        avgResponseMs: { type: integer, format: int32 }
+        lastSeenAt:    { type: string, format: date-time }
+        nextDueAt:     { type: string, format: date-time }
+
+    KanaProgress:
+      type: object
+      required: [kana, mastery, stats]
+      properties:
+        kana:    { $ref: '#/components/schemas/Kana' }
+        mastery: { $ref: '#/components/schemas/Mastery' }
+        stats:
+          type: array
+          description: Po jednym wpisie na każdy ćwiczony typ (ROMAJI_TO_KANA, KANA_TO_ROMAJI).
+          items: { $ref: '#/components/schemas/ExerciseStats' }
+
+    WordProgress:
+      type: object
+      required: [word, mastery, unlocked, stats]
+      properties:
+        word:     { $ref: '#/components/schemas/Word' }
+        mastery:  { $ref: '#/components/schemas/Mastery' }
+        unlocked: { type: boolean, description: Czy wszystkie znaki słowa są już opanowane. }
+        stats:
+          type: array
+          description: Po jednym wpisie na każdy ćwiczony typ (PL_TO_WORD, WORD_TO_ROMAJI).
+          items: { $ref: '#/components/schemas/ExerciseStats' }
+
+    Confusion:
+      type: object
+      required: [exerciseType, prompt, expected, chosen, count, lastAt]
+      properties:
+        exerciseType: { $ref: '#/components/schemas/ExerciseType' }
+        prompt:       { type: string, description: Treść pytania, examples: [nu] }
+        expected:     { type: string, description: Poprawna odpowiedź, examples: [ぬ] }
+        chosen:       { type: string, description: Wybrana błędna odpowiedź, examples: [め] }
+        count:        { type: integer, format: int32, description: Ile razy wystąpiła ta pomyłka. }
+        lastAt:       { type: string, format: date-time }

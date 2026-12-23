@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: hiccup
+  datasource:
+    url: jdbc:postgresql://localhost:5477/hiccup
+    username: hiccup
+    password: ${DB_PASSWORD:hiccup}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null # brak pola = brak wartości (kontrakt API)
+
+hiccup:
+  user:
+    default-username: me # tryb jednego użytkownika
+  quiz:
+    default-question-count: 20
+    leitner-intervals: [0d, 1d, 3d, 7d, 14d, 30d]
+    learned-box: 2 # od tego pudełka element jest "opanowany" (i odblokowuje słowa)
+    weak-accuracy: 0.7 # poniżej tej skuteczności element jest "słaby"
+
+springdoc:
+  swagger-ui:
+    url: /hiccup-api.yaml # Swagger UI pokazuje kontrakt, a nie dokumentację generowaną z kodu
