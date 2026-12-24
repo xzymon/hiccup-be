@@ -89,7 +89,8 @@ class CatalogApiIT extends IntegrationTest {
 				.andExpect(jsonPath("$[0].familyKana").value("くろさき"))
 				.andExpect(jsonPath("$[0].givenKana").value("いちご"))
 				.andExpect(jsonPath("$[0].kana").value("くろさき いちご"))
-				.andExpect(jsonPath("$[0].romaji").value("Kurosaki Ichigo"));
+				.andExpect(jsonPath("$[0].romaji").value("Kurosaki Ichigo"))
+				.andExpect(jsonPath("$[0].imagePath").value("bleach/kurosaki-ichigo.png"));
 	}
 
 }

@@ -72,4 +72,12 @@ class SeedDataIT extends IntegrationTest {
 		});
 	}
 
+	@Test
+	void characterImagePathsAreSafeAndUnique() {
+		assertThat(catalog.characters(null)).extracting(CharacterItem::imagePath)
+				.doesNotHaveDuplicates()
+				.allSatisfy(path -> assertThat(path).matches("[a-z0-9-]+/[a-z0-9]+(-[a-z0-9]+)*\\.png"))
+				.contains("bleach/kurosaki-ichigo.png", "jujutsu-kaisen/zenin-maki.png");
+	}
+
 }

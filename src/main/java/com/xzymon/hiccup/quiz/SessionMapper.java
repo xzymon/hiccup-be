@@ -151,7 +151,7 @@ class SessionMapper {
 		};
 	}
 
-	/** Kunrei tylko wtedy, gdy różni się od Hepburna; tłumaczenia tylko dla słówek, seria tylko dla postaci. */
+	/** Kunrei tylko wtedy, gdy różni się od Hepburna; tłumaczenia tylko dla słówek, seria i obrazek tylko dla postaci. */
 	private FeedbackDto feedback(Question question) {
 		return switch (question.getExerciseType().itemKind()) {
 			case KANA -> {
@@ -165,7 +165,8 @@ class SessionMapper {
 			case CHARACTER -> {
 				CharacterItem character = character(question.getCharacterId());
 				yield feedback(character.kana(), character.romaji(), character.romajiKunrei())
-						.series(character.series().name());
+						.series(character.series().name())
+						.imagePath(character.imagePath());
 			}
 		};
 	}

@@ -48,7 +48,8 @@ public final class CatalogMapper {
 				.givenKana(character.givenKana())
 				.kana(character.kana())
 				.romaji(character.romaji())
-				.romajiKunrei(character.romajiKunrei());
+				.romajiKunrei(character.romajiKunrei())
+				.imagePath(character.imagePath());
 	}
 
 }

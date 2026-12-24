@@ -314,11 +314,13 @@ class QuizApiIT extends IntegrationTest {
 		String json = created(body);
 		Object session = JsonPath.read(json, "$.id");
 		assertThat(JsonPath.<List<String>>read(json, "$.questions[*].answerMode")).hasSize(19).containsOnly("TEXT");
+		assertThat(json).doesNotContain("imagePath", ".png"); // nazwa pliku zdradzałaby odpowiedź
 
 		typed(session, json, "くろさき いちご", "kurosaki ichigo").andExpect(jsonPath("$.correct").value(true))
 				.andExpect(jsonPath("$.feedback.romaji").value("Kurosaki Ichigo"))
 				.andExpect(jsonPath("$.feedback.romajiKunrei").value("Kurosaki Itigo"))
 				.andExpect(jsonPath("$.feedback.series").value("Bleach"))
+				.andExpect(jsonPath("$.feedback.imagePath").value("bleach/kurosaki-ichigo.png"))
 				.andExpect(jsonPath("$.feedback.translations").doesNotExist());
 		typed(session, json, "くちき るきあ", "rukia kuchiki").andExpect(jsonPath("$.correct").value(false));
 		mvc.perform(post("/api/sessions/{id}/finish", session)).andExpect(status().isOk())

@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Hiccup API
-  version: 0.3.0
+  version: 0.4.0
   summary: Nauka hiragany i podstawowych słówek japońskich.
   description: |
     Kontrakt REST API aplikacji Hiccup (API-first: z tego pliku generowany jest kod backendu
@@ -532,6 +532,14 @@ components:
         kana:         { type: string, description: Nazwisko i imię, examples: [くろさき いちご] }
         romaji:       { type: string, description: Hepburn, examples: [Kurosaki Ichigo] }
         romajiKunrei: { type: string, description: Kunrei, examples: [Kurosaki Itigo] }
+        imagePath:    { $ref: '#/components/schemas/ImagePath' }
+
+    ImagePath:
+      type: string
+      description: |
+        Ścieżka obrazka postaci względem katalogu głównego serwera obrazków (osobny serwer, nie to API).
+        Brak = postać nie ma przypisanego obrazka. Plik może nie istnieć, więc klient musi obsłużyć jego brak.
+      examples: [bleach/kurosaki-ichigo.png]
 
     # ───────────── Quiz ─────────────
     CreateSessionRequest:
@@ -682,6 +690,11 @@ components:
           type: string
           description: Seria, z której pochodzi postać (tylko dla postaci).
           examples: [Bleach]
+        imagePath:
+          $ref: '#/components/schemas/ImagePath'
+          description: |
+            Obrazek postaci (tylko dla postaci), także po błędnej odpowiedzi. W samym pytaniu go nie ma,
+            bo nazwa pliku zdradza odpowiedź.
 
     SessionSummary:
       type: object

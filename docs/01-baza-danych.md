@@ -134,6 +134,7 @@ Pozwala **odblokowywać tylko te słowa, których wszystkie znaki już znam**, o
 | given_kana    | text | imię |
 | romaji        | text | Hepburn, kolejność japońska: `Kurosaki Ichigo` |
 | romaji_kunrei | text | `Kurosaki Itigo` |
+| image_path    | text null | obrazek na serwerze `hiccup-images`: `bleach/kurosaki-ichigo.png` (null = brak) |
 
 `question` i `user_progress` wskazują na postać kolumną `character_id`; `CHECK` pilnuje, że ustawiony jest
 dokładnie jeden z `kana_id`, `word_id`, `character_id`.

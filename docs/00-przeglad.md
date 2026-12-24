@@ -27,6 +27,7 @@ Słowa trafiają do ćwiczeń dopiero wtedy, gdy wszystkie ich znaki są już op
 
 Postacie z anime to osobne ćwiczenie z własnymi danymi (serie i postacie), niezależne od słówek. Kolejność jest
 japońska: **najpierw nazwisko, potem imię**, i w tej samej trzeba wpisać odpowiedź. Odblokowują się tak jak słowa.
+Po poprawnej odpowiedzi pokazujemy **obrazek postaci**; w katalogu jest dostępny po kliknięciu postaci.
 
 ## 3. Zasady zapisu romaji
 
@@ -86,6 +87,9 @@ flowchart LR
 - Pytanie ma `answerMode`: `CHOICE` (odpowiedź w `optionId`) albo `TEXT` (odpowiedź w `text`, lista opcji
   jest pusta). Brak odpowiedzi = pytanie pominięte (liczone jako błąd).
 - Frontend mierzy czas odpowiedzi (`responseMs`) i wysyła go razem z wyborem.
+- **Obrazki postaci** serwuje osobny kontener (`hiccup-images`), pod tym samym originem jako `/images/`.
+  Backend podaje tylko ścieżkę (`imagePath`), i to dopiero po odpowiedzi, bo nazwa pliku ją zdradza.
+  Brak pliku albo wyłączony serwer obrazków nie może przeszkadzać w ćwiczeniu.
 - Pole opcjonalne, którego nie ma w odpowiedzi, oznacza "brak wartości" (bez `null`).
 - Błędy w formacie Problem Details (RFC 9457): 400 walidacja, 404 brak zasobu,
   409 pytanie już ma odpowiedź / sesja zakończona, 422 nie ma czego ćwiczyć.

@@ -29,4 +29,7 @@ public class AnimeCharacter {
 
 	private String romajiKunrei;
 
+	/** Ścieżka na serwerze obrazków; null, gdy postać nie ma obrazka. */
+	private String imagePath;
+
 }

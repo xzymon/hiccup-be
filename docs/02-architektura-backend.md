@@ -124,6 +124,10 @@ z `word.romaji` i `word.romaji_alt`, pomijając wielkość liter, spacje i znak 
 `NAME_TO_ROMAJI_TYPED` działa tak samo, ale na postaciach z anime (`ItemKind.CHARACTER`, własne tabele i zakres
 `seriesIds`), więc można je rozwijać niezależnie od słówek.
 
+**Obrazki postaci** serwuje osobny kontener (`hiccup-images`). Backend zna tylko ścieżkę
+(`anime_character.image_path`) i nie sprawdza, czy plik istnieje. Podaje ją w katalogu i w informacji zwrotnej,
+nigdy w pytaniu bez odpowiedzi, bo nazwa pliku zdradza zapis w romaji.
+
 Losowość przez wstrzykiwany `RandomGenerator`, żeby w testach dało się ustawić ziarno.
 
 ### 4.3 Hibernate: na co uważać
@@ -184,7 +188,8 @@ src/main/resources/db/migration/
 ├── V7__phrases_basic.sql    # pierwsza paczka zwrotów
 ├── V8__name_exercise_type.sql        # nowa wartość enuma
 ├── V9__anime_characters.sql # serie i postacie, character_id w question i user_progress
-└── V10__characters_basic.sql # Bleach, Jujutsu Kaisen, Youkoso
+├── V10__characters_basic.sql # Bleach, Jujutsu Kaisen, Youkoso
+└── V11__character_image.sql  # ścieżki obrazków postaci
 ```
 
 - Jedna migracja = jedna logiczna zmiana; nazwa `V<n>__<opis>.sql`.

@@ -118,7 +118,7 @@ class CatalogLoader {
 				.collect(Collectors.toMap(Kana::getGlyph, Kana::getId));
 		return characterRepository.findAllWithSeries().stream()
 				.map(c -> new CharacterItem(c.getId(), toItem(c.getSeries()), c.getFamilyKana(), c.getGivenKana(),
-						c.getRomaji(), c.getRomajiKunrei(), kanaIds(c, kanaIds)))
+						c.getRomaji(), c.getRomajiKunrei(), c.getImagePath(), kanaIds(c, kanaIds)))
 				.toList();
 	}
 
