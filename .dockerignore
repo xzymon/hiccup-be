@@ -1,0 +1,8 @@
+# do obrazu trafia tylko to, co potrzebne do zbudowania aplikacji
+*
+!gradlew
+!settings.gradle
+!build.gradle
+!gradle
+!api
+!src

@@ -1,0 +1,44 @@
+# Tryb produkcyjny: gotowy obraz aplikacji + baza, bez budowania. Opis: RUNNING.md
+name: hiccup-prod
+
+services:
+  postgres:
+    image: 'postgres:18-alpine'
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hiccup
+      POSTGRES_USER: hiccup
+      POSTGRES_PASSWORD: ${HICCUP_DB_PASSWORD:?ustaw HICCUP_DB_PASSWORD w pliku .env}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      # -h: podczas inicjalizacji serwer słucha tylko na gnieździe, a nie po TCP
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'hiccup', '-d', 'hiccup']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  app:
+    image: 'hiccup-backend:${HICCUP_VERSION:-latest}'
+    pull_policy: never # obraz jest lokalny; brak obrazu = czytelny błąd zamiast szukania w Docker Hub
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hiccup
+      DB_PASSWORD: ${HICCUP_DB_PASSWORD}
+      TZ: Europe/Warsaw # granica dnia przy liczeniu serii dni nauki
+    ports:
+      # tylko z tego komputera, bo aplikacja nie ma jeszcze logowania
+      - '127.0.0.1:${HICCUP_PORT:-8087}:8080'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/api/topics']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+
+volumes:
+  db:

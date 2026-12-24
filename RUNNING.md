@@ -5,7 +5,7 @@
 - Docker z Docker Compose (baza danych i testy integracyjne).
 - Dowolne JDK 17+ do uruchomienia Gradle. JDK 25, na którym działa aplikacja, Gradle pobierze sam.
 
-## Najprościej: wszystko naraz
+## Development: wszystko naraz
 
 ```bash
 ./gradlew bootRun
@@ -27,7 +27,41 @@ Szybkie sprawdzenie, czy działa:
 curl http://localhost:8080/api/topics
 ```
 
-## Sama baza
+## Tryb produkcyjny: dwa gotowe kontenery
+
+`compose.prod.yaml` uruchamia bazę i aplikację z gotowego obrazu. Potrzebny jest tylko Docker.
+
+**Jednorazowo:** ustaw hasło do bazy i zbuduj obraz.
+
+```bash
+cp .env.example .env                 # i wpisz HICCUP_DB_PASSWORD
+docker build -t hiccup-backend .
+```
+
+**Na co dzień**, bez budowania:
+
+```bash
+docker compose -f compose.prod.yaml up -d --wait   # start obu kontenerów
+docker compose -f compose.prod.yaml logs -f app    # logi aplikacji
+docker compose -f compose.prod.yaml down           # zatrzymanie, dane zostają
+```
+
+Kontenery wstają też same po restarcie Dockera, dopóki nie zatrzymasz ich przez `down`.
+
+**Nowa wersja aplikacji:** ponownie `docker build -t hiccup-backend .`, a potem `up -d --wait`.
+Migracje bazy wykonają się przy starcie.
+
+- Aplikacja odpowiada pod `http://localhost:8087`, tylko z tego komputera, bo nie ma jeszcze logowania.
+  Inny port: `HICCUP_PORT` w `.env`.
+- Baza nie ma portu na hoście. Dostęp:
+  `docker compose -f compose.prod.yaml exec postgres psql -U hiccup hiccup`.
+- To **osobna baza** niż deweloperska (`compose.yaml`): postępy się nie mieszają.
+- `HICCUP_DB_PASSWORD` działa tylko przy tworzeniu bazy; późniejsza zmiana w `.env` nie zmieni hasła
+  w istniejącej bazie i aplikacja się nie połączy.
+- `down -v` **kasuje bazę** razem z postępami w nauce.
+- `bootRun` używa portu 8080, więc może działać równocześnie z trybem produkcyjnym.
+
+## Sama baza (development)
 
 ```bash
 docker compose up -d --wait   # start

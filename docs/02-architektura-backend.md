@@ -33,6 +33,8 @@ hiccup-backend/
 ├── build.gradle
 ├── settings.gradle
 ├── compose.yaml               # PostgreSQL do developmentu
+├── Dockerfile                # obraz aplikacji (budowanie w kontenerze)
+├── compose.prod.yaml         # tryb produkcyjny: baza + gotowy obraz aplikacji
 ├── CLAUDE.md
 └── README.md
 ```
@@ -199,6 +201,9 @@ src/main/resources/db/migration/
 ```
 
 ## 6. Wdrożenie
+
+Backend działa produkcyjnie jako dwa kontenery z `compose.prod.yaml`: PostgreSQL i aplikacja z gotowego
+obrazu `hiccup-backend` (patrz [RUNNING.md](../RUNNING.md)).
 
 Frontend i backend są w osobnych repozytoriach i budowane osobno. Docelowo oba pod **jednym originem**:
 reverse proxy (np. nginx) serwuje statyczny build Angulara i przekazuje `/api/**` do backendu.
