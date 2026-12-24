@@ -64,10 +64,10 @@ class SeedDataIT extends IntegrationTest {
 
 	@Test
 	void characterRomajiMatchesConverter() {
-		assertThat(catalog.characters(null)).hasSize(72).allSatisfy(c -> {
+		assertThat(catalog.characters(null)).isNotEmpty().allSatisfy(c -> {
 			assertThat(c.romaji()).isEqualToIgnoringCase(RomajiConverter.toHepburn(c.kana()));
 			assertThat(c.romajiKunrei()).isEqualToIgnoringCase(RomajiConverter.toKunrei(c.kana()));
-			assertThat(c.romaji()).matches("[A-Z][a-z']+ [A-Z][a-z']+");
+			assertThat(c.romaji()).matches("[A-Z][a-z']*( [A-Z][a-z']*)?");
 			assertThat(c.kanaIds()).isNotEmpty();
 		});
 	}

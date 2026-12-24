@@ -9,6 +9,8 @@ Backend aplikacji do nauki hiragany i słówek japońskich. Dokumentacja projekt
 - Gradle z Groovy DSL (`build.gradle`, `gradle/libs.versions.toml`), nie Kotlin DSL ani Maven.
 - Flyway, nie Liquibase. Migracje w czystym SQL: `src/main/resources/db/migration/V<n>__<opis>.sql`.
   Wykonanych migracji nie edytujemy (sumy kontrolne): poprawka = nowa migracja.
+- Nowe słówka, kategorie i postacie dodajemy skillem `dodaj-dane` (listy użytkownika w `dane/do-dodania/`),
+  nie ręcznie pisanym SQL.
 - `spring.jpa.hibernate.ddl-auto: validate`, `open-in-view: false`.
 - Konfiguracja w YAML (`application.yml`).
 - API-first: `api/hiccup-api.yaml` (OpenAPI 3.1) jest źródłem prawdy. Zmiana API zaczyna się od tego

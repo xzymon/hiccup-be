@@ -69,7 +69,17 @@ class QuizApiIT extends IntegrationTest {
 	@ValueSource(strings = { "ROMAJI_TO_KANA", "KANA_TO_ROMAJI", "PL_TO_WORD", "WORD_TO_ROMAJI" })
 	void everyQuestionIsUnambiguous(String type) throws Exception {
 		Set<String> asked = new HashSet<>();
-		for (int i = 0; i < 2; i++) {
+		int prompts = switch (type) {
+			case "ROMAJI_TO_KANA" -> 102; // 104 znaki, ale じ/ぢ, ず/づ mają wspólne romaji
+			case "KANA_TO_ROMAJI" -> 104;
+			case "PL_TO_WORD" -> jdbc.sql("""
+					SELECT count(DISTINCT t.text) FROM word w
+					JOIN word_translation t ON t.word_id = w.id AND t.is_primary WHERE NOT w.is_phrase""")
+					.query(Integer.class).single();
+			default -> count("word WHERE NOT is_phrase");
+		};
+		int items = type.contains("WORD") ? count("word WHERE NOT is_phrase") : 104;
+		for (int asking = 0; asking < items; asking += 100) {
 			String json = created("""
 					{"exerciseTypes": ["%s"], "questionCount": 100, "includeLockedWords": true}""".formatted(type));
 			List<Map<String, Object>> questions = JsonPath.read(json, "$.questions");
@@ -79,18 +89,13 @@ class QuizApiIT extends IntegrationTest {
 				assertThat(labels).as("%s", question).hasSize(type.contains("WORD") ? 3 : 4).doesNotHaveDuplicates();
 				asked.add((String) question.get("prompt"));
 			}
-			// opanowane i jeszcze nie do powtórki, więc druga sesja bierze resztę słownika
+			// opanowane i jeszcze nie do powtórki, więc następna sesja bierze resztę słownika
 			questions.forEach(q -> jdbc.sql("""
 					INSERT INTO user_progress (user_id, exercise_type, kana_id, word_id, attempts, correct, next_due_at)
 					SELECT user_id, exercise_type, kana_id, word_id, 1, 1, now() + interval '1 day' FROM question WHERE id = :q
 					ON CONFLICT DO NOTHING""").param("q", q.get("id")).update());
 		}
-		// 104 znaki, ale じ/ぢ, ず/づ mają wspólne romaji; 109 słów
-		assertThat(asked).hasSize(switch (type) {
-			case "ROMAJI_TO_KANA" -> 102;
-			case "KANA_TO_ROMAJI" -> 104;
-			default -> 109;
-		});
+		assertThat(asked).hasSize(prompts);
 		assertThat(jdbc.sql("SELECT count(*) FROM question_option GROUP BY question_id, is_correct HAVING is_correct AND count(*) <> 1")
 				.query(Long.class).list()).isEmpty();
 		assertThat(jdbc.sql("""
@@ -153,14 +158,12 @@ class QuizApiIT extends IntegrationTest {
 
 	@Test
 	void feedbackShowsKunreiOnlyWhenDifferent() throws Exception {
+		makeWordsDue("WORD_TO_ROMAJI", "ちかてつ", "ねこ");
 		String json = created("""
 				{"exerciseTypes": ["WORD_TO_ROMAJI"], "questionCount": 100, "includeLockedWords": true}""");
 		Object session = JsonPath.read(json, "$.id");
 		for (String word : List.of("ちかてつ", "ねこ")) {
 			List<Object> ids = JsonPath.read(json, "$.questions[?(@.prompt == '" + word + "')].id");
-			if (ids.isEmpty()) {
-				continue; // sesja mieści 100 ze 109 słów
-			}
 			ResultActions result = answer(session, ids.getFirst(), "{\"responseMs\": 1}").andExpect(status().isOk());
 			if (word.equals("ねこ")) {
 				result.andExpect(jsonPath("$.feedback.romajiKunrei").doesNotExist())
@@ -226,7 +229,7 @@ class QuizApiIT extends IntegrationTest {
 		int topic = jdbc.sql("SELECT id FROM topic WHERE name = 'liczby'").query(Integer.class).single();
 		create("""
 				{"exerciseTypes": ["PL_TO_WORD"], "questionCount": 50, "topicIds": [%d], "includeLockedWords": true}"""
-				.formatted(topic)).andExpect(jsonPath("$.questions", hasSize(11)));
+				.formatted(topic)).andExpect(jsonPath("$.questions", hasSize(Math.min(50, count("word_topic WHERE topic_id = " + topic)))));
 	}
 
 	@Test
@@ -249,6 +252,7 @@ class QuizApiIT extends IntegrationTest {
 
 	@Test
 	void typedExerciseAsksForWordsAndPhrasesWithoutOptions() throws Exception {
+		makeWordsDue("WORD_TO_ROMAJI_TYPED", "ねこ", "しろい いぬ");
 		String json = typedSession();
 		assertThat(JsonPath.<List<String>>read(json, "$.questions[*].answerMode")).hasSize(100).containsOnly("TEXT");
 		assertThat(JsonPath.<List<List<Object>>>read(json, "$.questions[*].options")).allMatch(List::isEmpty);
@@ -259,6 +263,8 @@ class QuizApiIT extends IntegrationTest {
 
 	@Test
 	void checksTypedAnswers() throws Exception {
+		makeWordsDue("WORD_TO_ROMAJI_TYPED", "これ は ねこ です", "みず を ください", "おはよう ございます", "すし を たべます",
+				"しろい いぬ");
 		int topic = jdbc.sql("SELECT id FROM topic WHERE name = 'zwroty'").query(Integer.class).single();
 		String json = created("""
 				{"exerciseTypes": ["WORD_TO_ROMAJI_TYPED"], "questionCount": 50, "topicIds": [%d],
@@ -307,13 +313,14 @@ class QuizApiIT extends IntegrationTest {
 	@Test
 	void namesAreSeparateExerciseWithTypedAnswers() throws Exception {
 		int bleach = jdbc.sql("SELECT id FROM anime_series WHERE name = 'Bleach'").query(Integer.class).single();
-		String body = "{\"exerciseTypes\": [\"NAME_TO_ROMAJI_TYPED\"], \"questionCount\": 50, \"seriesIds\": [%d]}"
+		String body = "{\"exerciseTypes\": [\"NAME_TO_ROMAJI_TYPED\"], \"questionCount\": 100, \"seriesIds\": [%d]}"
 				.formatted(bleach);
 		create(body).andExpect(status().isUnprocessableContent()); // znaki jeszcze nieopanowane
 		learnAllKana();
 		String json = created(body);
 		Object session = JsonPath.read(json, "$.id");
-		assertThat(JsonPath.<List<String>>read(json, "$.questions[*].answerMode")).hasSize(19).containsOnly("TEXT");
+		assertThat(JsonPath.<List<String>>read(json, "$.questions[*].answerMode")).hasSize(count("anime_character WHERE series_id = " + bleach))
+				.containsOnly("TEXT");
 		assertThat(json).doesNotContain("imagePath", ".png"); // nazwa pliku zdradzałaby odpowiedź
 
 		typed(session, json, "くろさき いちご", "kurosaki ichigo").andExpect(jsonPath("$.correct").value(true))

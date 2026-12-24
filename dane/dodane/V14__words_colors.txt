@@ -1,0 +1,18 @@
+[słówka: kolory]
+biały
+czarny
+niebieski
+zielony
+czerwony
+zółty
+pomarańczowy
+fioletowy
+różowy
+brązowy
+granatowy
+szary
+jasny
+ciemny
+przezroczysty
+usui = blady
+koi = intensywny

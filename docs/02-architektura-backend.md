@@ -30,6 +30,8 @@ hiccup-backend/
 │   ├── application.yml
 │   └── db/migration/          # Flyway (SQL)
 ├── src/test/java/...
+├── dane/                      # listy słówek i postaci do dodania (patrz 4.5)
+├── .claude/skills/dodaj-dane/ # generator migracji z tych list
 ├── build.gradle
 ├── settings.gradle
 ├── compose.yaml               # PostgreSQL do developmentu
@@ -189,12 +191,14 @@ src/main/resources/db/migration/
 ├── V8__name_exercise_type.sql        # nowa wartość enuma
 ├── V9__anime_characters.sql # serie i postacie, character_id w question i user_progress
 ├── V10__characters_basic.sql # Bleach, Jujutsu Kaisen, Youkoso
-└── V11__character_image.sql  # ścieżki obrazków postaci
+├── V11__character_image.sql  # ścieżki obrazków postaci
+└── V12__….sql               # od tego numeru paczki z `dane/dodane/` (ta sama nazwa pliku)
 ```
 
 - Jedna migracja = jedna logiczna zmiana; nazwa `V<n>__<opis>.sql`.
 - Migracji już wykonanych nie edytujemy (Flyway pilnuje sum kontrolnych): poprawka = nowa migracja.
-- Kolejne paczki słówek to kolejne pliki. `word_kana` wypełnia zapytanie z końca `V4__words_basic.sql`
+- Kolejne paczki słówek i postaci to kolejne pliki, generowane z list `.txt` skillem `/dodaj-dane`
+  (wytyczne: [dane/README.md](../dane/README.md)). `word_kana` wypełnia zapytanie z końca `V4__words_basic.sql`
   (pomija słowa już rozbite, więc można je powtórzyć). Małe `っ` nie jest osobnym elementem nauki
   i nie trafia do `word_kana`.
 - `SeedDataIT` sprawdza `RomajiConverter`em, czy `romaji`, `romaji_kunrei` i `word_kana` każdego słowa

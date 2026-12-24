@@ -36,7 +36,7 @@ class ProgressApiIT extends IntegrationTest {
 	void emptySummary() throws Exception {
 		mvc.perform(get("/api/progress/summary")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.kanaTotal").value(104))
-				.andExpect(jsonPath("$.wordsTotal").value(139))
+				.andExpect(jsonPath("$.wordsTotal").value(count("word")))
 				.andExpect(jsonPath("$.wordsUnlocked").value(0))
 				.andExpect(jsonPath("$.answersTotal").value(0))
 				.andExpect(jsonPath("$.accuracyLast7Days").doesNotExist())
@@ -65,8 +65,8 @@ class ProgressApiIT extends IntegrationTest {
 				.andExpect(jsonPath("$[0].stats[0].accuracy").value(1.0));
 		playSession("PL_TO_WORD");
 		mvc.perform(get("/api/progress/words")).andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(139)))
-				.andExpect(jsonPath("$[?(@.unlocked == true)]", hasSize(139)))
+				.andExpect(jsonPath("$", hasSize(count("word"))))
+				.andExpect(jsonPath("$[?(@.unlocked == true)]", hasSize(count("word"))))
 				.andExpect(jsonPath("$[?(@.mastery == 'LEARNING')]", hasSize(5)));
 	}
 
@@ -123,16 +123,16 @@ class ProgressApiIT extends IntegrationTest {
 				.content("{\"text\": \"zle\", \"responseMs\": 1}")).andExpect(status().isOk());
 
 		mvc.perform(get("/api/progress/characters")).andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(72)))
-				.andExpect(jsonPath("$[?(@.unlocked == true)]", hasSize(72)))
+				.andExpect(jsonPath("$", hasSize(count("anime_character"))))
+				.andExpect(jsonPath("$[?(@.unlocked == true)]", hasSize(count("anime_character"))))
 				.andExpect(jsonPath("$[?(@.mastery == 'LEARNING')]", hasSize(1)));
 		mvc.perform(get("/api/progress/confusions"))
 				.andExpect(jsonPath("$[0].prompt").value(JsonPath.<String>read(json, "$.questions[0].prompt")))
 				.andExpect(jsonPath("$[0].chosen").value("zle"));
 		jdbc.sql("UPDATE user_progress SET leitner_box = 2 WHERE character_id IS NOT NULL").update();
 		mvc.perform(get("/api/progress/summary"))
-				.andExpect(jsonPath("$.charactersTotal").value(72))
-				.andExpect(jsonPath("$.charactersUnlocked").value(72))
+				.andExpect(jsonPath("$.charactersTotal").value(count("anime_character")))
+				.andExpect(jsonPath("$.charactersUnlocked").value(count("anime_character")))
 				.andExpect(jsonPath("$.charactersLearned").value(1))
 				.andExpect(jsonPath("$.wordsLearned").value(0));
 	}

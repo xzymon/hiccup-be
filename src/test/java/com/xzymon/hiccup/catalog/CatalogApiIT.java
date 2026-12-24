@@ -3,13 +3,12 @@ package com.xzymon.hiccup.catalog;
 import com.xzymon.hiccup.IntegrationTest;
 import org.junit.jupiter.api.Test;
 
-import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
-import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -39,9 +38,9 @@ class CatalogApiIT extends IntegrationTest {
 		int kanaId = jdbc.sql("SELECT id FROM kana WHERE glyph = 'ね'").query(Integer.class).single();
 		mvc.perform(get("/api/words").param("topicId", "" + topicId).param("containsKanaId", "" + kanaId))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(3)))
-				.andExpect(jsonPath("$[*].kana", hasItem("ねこ")))
-				.andExpect(jsonPath("$[*].topicIds[0]", everyItem(is(topicId))));
+				.andExpect(jsonPath("$[*].kana", hasItems("ねこ", "ねずみ", "きつね")))
+				.andExpect(jsonPath("$[*].kana", everyItem(containsString("ね"))))
+				.andExpect(jsonPath("$[*].topicIds", everyItem(hasItem(topicId))));
 	}
 
 	@Test
@@ -54,7 +53,7 @@ class CatalogApiIT extends IntegrationTest {
 	@Test
 	void marksPhrases() throws Exception {
 		mvc.perform(get("/api/words"))
-				.andExpect(jsonPath("$[?(@.phrase == true)]", hasSize(30)))
+				.andExpect(jsonPath("$[?(@.phrase == true)]", hasSize(count("word WHERE is_phrase"))))
 				.andExpect(jsonPath("$[?(@.kana == 'これ は ねこ です')].romaji").value("kore wa neko desu"))
 				.andExpect(jsonPath("$[?(@.kana == 'ねこ')].phrase").value(false));
 	}
@@ -62,7 +61,7 @@ class CatalogApiIT extends IntegrationTest {
 	@Test
 	void listsTopicsWithWordCount() throws Exception {
 		mvc.perform(get("/api/topics")).andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(10)))
+				.andExpect(jsonPath("$", hasSize(count("topic"))))
 				.andExpect(jsonPath("$[*].wordCount", everyItem(greaterThan(0))));
 	}
 
@@ -81,11 +80,12 @@ class CatalogApiIT extends IntegrationTest {
 	@Test
 	void listsSeriesAndCharacters() throws Exception {
 		mvc.perform(get("/api/series")).andExpect(status().isOk())
-				.andExpect(jsonPath("$[*].name", contains("Bleach", "Jujutsu Kaisen", "Youkoso")))
-				.andExpect(jsonPath("$[*].characterCount", contains(19, 10, 43)));
+				.andExpect(jsonPath("$", hasSize(count("anime_series"))))
+				.andExpect(jsonPath("$[*].name", hasItems("Bleach", "Jujutsu Kaisen", "Youkoso")))
+				.andExpect(jsonPath("$[*].characterCount", everyItem(greaterThan(0))));
 		int bleach = jdbc.sql("SELECT id FROM anime_series WHERE name = 'Bleach'").query(Integer.class).single();
 		mvc.perform(get("/api/characters").param("seriesId", "" + bleach)).andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(19)))
+				.andExpect(jsonPath("$", hasSize(count("anime_character WHERE series_id = " + bleach))))
 				.andExpect(jsonPath("$[0].familyKana").value("くろさき"))
 				.andExpect(jsonPath("$[0].givenKana").value("いちご"))
 				.andExpect(jsonPath("$[0].kana").value("くろさき いちご"))

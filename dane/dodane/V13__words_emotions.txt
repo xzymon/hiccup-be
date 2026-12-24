@@ -1,0 +1,14 @@
+[słówka: emocje]
+miłość
+haradachi = rozdrażnienie
+nienawiść
+uprzedzenie
+przyjaźń
+shitto = zawiść
+duma
+ostrożność
+hankan = antypatia
+sotchokusa = szczerość
+gniew
+pokora
+wdzięczność
