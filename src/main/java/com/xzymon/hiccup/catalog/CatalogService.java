@@ -32,7 +32,12 @@ public class CatalogService {
 		return loader.words();
 	}
 
-	/** Słowa z podanego tematu ({@code null} = wszystkie). */
+	/** Pojedyncze słowa, bez zwrotów. */
+	public List<WordItem> singleWords() {
+		return loader.words().stream().filter(w -> !w.phrase()).toList();
+	}
+
+	/** Słowa i zwroty z podanego tematu ({@code null} = wszystkie). */
 	public List<WordItem> words(Integer topicId) {
 		return loader.words().stream().filter(w -> topicId == null || w.topicIds().contains(topicId)).toList();
 	}
@@ -43,6 +48,19 @@ public class CatalogService {
 
 	public List<TopicItem> topics() {
 		return loader.topics();
+	}
+
+	public List<SeriesItem> series() {
+		return loader.series();
+	}
+
+	/** Postacie z podanej serii ({@code null} = wszystkie). */
+	public List<CharacterItem> characters(Integer seriesId) {
+		return loader.characters().stream().filter(c -> seriesId == null || c.series().id() == seriesId).toList();
+	}
+
+	public Map<Integer, CharacterItem> charactersById() {
+		return loader.characters().stream().collect(Collectors.toMap(CharacterItem::id, Function.identity()));
 	}
 
 	public List<SimilarKana> similarTo(int kanaId) {

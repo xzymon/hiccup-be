@@ -44,15 +44,31 @@ class SeedDataIT extends IntegrationTest {
 	}
 
 	@Test
+	void particleOMayAlsoBeWrittenAsWo() {
+		assertThat(catalog.words()).filteredOn(w -> w.kana().contains(" を ")).isNotEmpty()
+				.allSatisfy(w -> assertThat(w.romajiAlt()).containsExactly(w.romaji().replace(" o ", " wo ")));
+	}
+
+	@Test
 	void wordKanaMatchesSpelling() {
 		assertThat(catalog.words()).allSatisfy(w -> {
 			List<String> stored = jdbc.sql("""
 					SELECT k.glyph FROM word_kana wk JOIN kana k ON k.id = wk.kana_id
 					WHERE wk.word_id = :id ORDER BY wk.position
 					""").param("id", w.id()).query(String.class).list();
-			List<String> expected = RomajiConverter.split(w.kana()).stream()
+			List<String> expected = RomajiConverter.split(w.kana().replace(" ", "")).stream()
 					.filter(t -> !t.equals(RomajiConverter.SMALL_TSU)).toList();
 			assertThat(stored).isEqualTo(expected);
+		});
+	}
+
+	@Test
+	void characterRomajiMatchesConverter() {
+		assertThat(catalog.characters(null)).hasSize(72).allSatisfy(c -> {
+			assertThat(c.romaji()).isEqualToIgnoringCase(RomajiConverter.toHepburn(c.kana()));
+			assertThat(c.romajiKunrei()).isEqualToIgnoringCase(RomajiConverter.toKunrei(c.kana()));
+			assertThat(c.romaji()).matches("[A-Z][a-z']+ [A-Z][a-z']+");
+			assertThat(c.kanaIds()).isNotEmpty();
 		});
 	}
 

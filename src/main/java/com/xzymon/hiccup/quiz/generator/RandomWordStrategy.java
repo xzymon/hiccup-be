@@ -30,7 +30,7 @@ class RandomWordStrategy implements DistractorStrategy {
 	@Override
 	public List<AnswerOption> candidates(int wordId, DistractorContext context) {
 		WordItem target = catalog.wordsById().get(wordId);
-		return shuffler.shuffled(catalog.words()).stream()
+		return shuffler.shuffled(catalog.singleWords()).stream()
 				.sorted(Comparator.comparing((WordItem w) -> Collections.disjoint(w.kanaIds(), target.kanaIds())))
 				.map(w -> AnswerOption.word(w.id(), DistractorKind.RANDOM))
 				.toList();

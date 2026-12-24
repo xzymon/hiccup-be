@@ -37,6 +37,8 @@ public class UserProgress {
 
 	private Integer wordId;
 
+	private Integer characterId;
+
 	private int attempts;
 
 	private int correct;
@@ -52,9 +54,13 @@ public class UserProgress {
 
 	private Instant nextDueAt;
 
-	/** Id znaku albo słowa, zależnie od typu ćwiczenia. */
+	/** Id znaku, słowa albo postaci, zależnie od typu ćwiczenia. */
 	public int getItemId() {
-		return exerciseType.isAboutKana() ? kanaId : wordId;
+		return switch (exerciseType.itemKind()) {
+			case KANA -> kanaId;
+			case WORD -> wordId;
+			case CHARACTER -> characterId;
+		};
 	}
 
 	public double getAccuracy() {

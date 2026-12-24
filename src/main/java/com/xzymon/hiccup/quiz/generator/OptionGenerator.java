@@ -23,8 +23,11 @@ public class OptionGenerator {
 	private final List<DistractorStrategy> strategies;
 	private final Shuffler shuffler;
 
-	/** @return opcje w losowej kolejności, dokładnie jedna poprawna */
+	/** @return opcje w losowej kolejności, dokładnie jedna poprawna; pusta lista, gdy odpowiedź się wpisuje */
 	public List<AnswerOption> generate(ExerciseType type, int itemId, int optionCount, DistractorContext context) {
+		if (type.isTyped()) {
+			return List.of();
+		}
 		List<AnswerOption> options = new ArrayList<>();
 		options.add(correctOption(type, itemId));
 		List<Iterator<AnswerOption>> sources = new ArrayList<>(strategies.stream()
@@ -60,6 +63,7 @@ public class OptionGenerator {
 			case ROMAJI_TO_KANA, KANA_TO_ROMAJI -> AnswerOption.kana(itemId, null);
 			case PL_TO_WORD -> AnswerOption.word(itemId, null);
 			case WORD_TO_ROMAJI -> AnswerOption.text(catalog.wordsById().get(itemId).romaji(), null);
+			case WORD_TO_ROMAJI_TYPED, NAME_TO_ROMAJI_TYPED -> throw new IllegalArgumentException("Ćwiczenie bez opcji: " + type);
 		};
 	}
 

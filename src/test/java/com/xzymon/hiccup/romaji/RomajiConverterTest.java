@@ -28,6 +28,10 @@ class RomajiConverterTest {
 			ほんや,     hon'ya,     hon'ya
 			こんにゃく, konnyaku,   konnyaku
 			こんな,     konna,      konna
+			これ は ほん です, kore wa hon desu, kore wa hon desu
+			すし を たべます,  sushi o tabemasu, susi o tabemasu
+			うち へ いきます,  uchi e ikimasu,   uti e ikimasu
+			はな,       hana,       hana
 			""")
 	void convertsAccordingToProjectRules(String kana, String hepburn, String kunrei) {
 		assertThat(RomajiConverter.toHepburn(kana)).isEqualTo(hepburn);

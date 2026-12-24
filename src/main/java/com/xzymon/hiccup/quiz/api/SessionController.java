@@ -43,6 +43,7 @@ class SessionController implements QuizApi {
 				Objects.requireNonNullElse(request.getWordOptionCount(), DEFAULT_WORD_OPTIONS),
 				orEmpty(request.getKanaCategories()).stream().map(c -> KanaCategory.valueOf(c.name())).toList(),
 				List.copyOf(orEmpty(request.getTopicIds())),
+				List.copyOf(orEmpty(request.getSeriesIds())),
 				Boolean.TRUE.equals(request.getIncludeLockedWords()));
 		SessionDto session = quiz.createSession(currentUser.currentUserId(), types, config);
 		return ResponseEntity.created(URI.create("/api/sessions/" + session.getId())).body(session);
@@ -61,7 +62,7 @@ class SessionController implements QuizApi {
 	@Override
 	public ResponseEntity<AnswerResultDto> answerQuestion(Long sessionId, Long questionId, AnswerRequestDto answer) {
 		return ResponseEntity.ok(quiz.answer(currentUser.currentUserId(), sessionId, questionId,
-				answer.getOptionId(), answer.getResponseMs()));
+				answer.getOptionId(), answer.getText(), answer.getResponseMs()));
 	}
 
 	@Override

@@ -9,6 +9,7 @@ import com.xzymon.hiccup.catalog.api.CatalogMapper;
 import com.xzymon.hiccup.catalog.domain.Script;
 import com.xzymon.hiccup.common.ExerciseType;
 import com.xzymon.hiccup.generated.api.ProgressApi;
+import com.xzymon.hiccup.generated.model.CharacterProgressDto;
 import com.xzymon.hiccup.generated.model.ConfusionDto;
 import com.xzymon.hiccup.generated.model.ExerciseStatsDto;
 import com.xzymon.hiccup.generated.model.ExerciseTypeDto;
@@ -41,6 +42,9 @@ class ProgressController implements ProgressApi {
 				.wordsTotal(s.wordsTotal())
 				.wordsUnlocked(s.wordsUnlocked())
 				.wordsLearned(s.wordsLearned())
+				.charactersTotal(s.charactersTotal())
+				.charactersUnlocked(s.charactersUnlocked())
+				.charactersLearned(s.charactersLearned())
 				.dueNow(s.dueNow())
 				.answersTotal(s.answersTotal())
 				.accuracyLast7Days(s.accuracyLast7Days())
@@ -66,6 +70,17 @@ class ProgressController implements ProgressApi {
 						.mastery(MasteryDto.valueOf(w.mastery().name()))
 						.unlocked(w.unlocked())
 						.stats(w.stats().stream().map(ProgressController::toDto).toList()))
+				.toList());
+	}
+
+	@Override
+	public ResponseEntity<List<CharacterProgressDto>> getCharacterProgress(Integer seriesId) {
+		return ResponseEntity.ok(progress.characterProgress(currentUser.currentUserId(), seriesId).stream()
+				.map(c -> new CharacterProgressDto()
+						.character(CatalogMapper.toDto(c.character()))
+						.mastery(MasteryDto.valueOf(c.mastery().name()))
+						.unlocked(c.unlocked())
+						.stats(c.stats().stream().map(ProgressController::toDto).toList()))
 				.toList());
 	}
 

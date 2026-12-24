@@ -19,8 +19,8 @@ import org.springframework.stereotype.Repository;
 public class AnswerStatsRepository {
 
 	/** Pomyłka: o co pytano i co wybrano; zależnie od typu ćwiczenia wypełnione są inne pola. */
-	public record ConfusionRow(ExerciseType exerciseType, Integer kanaId, Integer wordId, Integer chosenKanaId,
-			Integer chosenWordId, String chosenText, int count, Instant lastAt) {
+	public record ConfusionRow(ExerciseType exerciseType, Integer kanaId, Integer wordId, Integer characterId,
+			Integer chosenKanaId, Integer chosenWordId, String chosenText, int count, Instant lastAt) {
 	}
 
 	public record AnswerTotals(long total, long recent, long recentCorrect) {
@@ -31,14 +31,16 @@ public class AnswerStatsRepository {
 	/** Najczęstsze pomyłki; pominięte pytania się nie liczą. */
 	public List<ConfusionRow> findConfusions(int userId, List<ExerciseType> types, Instant since, int limit) {
 		return jdbc.sql("""
-				SELECT q.exercise_type, q.kana_id, q.word_id, o.option_kana_id, o.option_word_id, o.option_text,
+				SELECT q.exercise_type, q.kana_id, q.word_id, q.character_id, o.option_kana_id, o.option_word_id,
+				       coalesce(o.option_text, q.answer_text) AS chosen_text,
 				       count(*) AS cnt, max(q.answered_at) AS last_at
 				FROM question q
-				JOIN question_option o ON o.id = q.chosen_option_id
+				LEFT JOIN question_option o ON o.id = q.chosen_option_id
 				WHERE q.user_id = :userId AND NOT q.is_correct
+				  AND (q.chosen_option_id IS NOT NULL OR q.answer_text IS NOT NULL)
 				  AND q.exercise_type::text IN (:types)
 				  AND q.answered_at >= :since
-				GROUP BY 1, 2, 3, 4, 5, 6
+				GROUP BY 1, 2, 3, 4, 5, 6, 7
 				ORDER BY cnt DESC, last_at DESC
 				LIMIT :limit
 				""")
@@ -50,9 +52,10 @@ public class AnswerStatsRepository {
 						ExerciseType.valueOf(rs.getString("exercise_type")),
 						rs.getObject("kana_id", Integer.class),
 						rs.getObject("word_id", Integer.class),
+						rs.getObject("character_id", Integer.class),
 						rs.getObject("option_kana_id", Integer.class),
 						rs.getObject("option_word_id", Integer.class),
-						rs.getString("option_text"),
+						rs.getString("chosen_text"),
 						rs.getInt("cnt"),
 						rs.getTimestamp("last_at").toInstant()))
 				.list();

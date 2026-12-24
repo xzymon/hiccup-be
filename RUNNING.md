@@ -48,8 +48,8 @@ docker compose -f compose.prod.yaml down           # zatrzymanie, dane zostają
 
 Kontenery wstają też same po restarcie Dockera, dopóki nie zatrzymasz ich przez `down`.
 
-**Nowa wersja aplikacji:** ponownie `docker build -t hiccup-backend .`, a potem `up -d --wait`.
-Migracje bazy wykonają się przy starcie.
+**Nowa wersja aplikacji:** kroki wdrożenia, kopia bazy i powrót do starej wersji są w
+[DEPLOYMENT.md](DEPLOYMENT.md).
 
 - Aplikacja odpowiada pod `http://localhost:8087`, tylko z tego komputera, bo nie ma jeszcze logowania.
   Inny port: `HICCUP_PORT` w `.env`.

@@ -115,8 +115,14 @@ Zasady:
 3. Losowa kolejność opcji, zapis w bazie, zwrot DTO.
 
 **Opanowanie:** znak jest opanowany od pudełka `learned-box` w `KANA_TO_ROMAJI` (ta sama reguła odblokowuje
-słowa), słowo wtedy, gdy osiągnęło je w obu ćwiczeniach ze słówek. Elementy opanowane, które nie czekają
+słowa), słowo wtedy, gdy osiągnęło je w obu ćwiczeniach z wyborem (`PL_TO_WORD`, `WORD_TO_ROMAJI`), a zwrot
+we wpisywaniu. Elementy opanowane, które nie czekają
 na powtórkę, nie trafiają do sesji.
+
+**Wpisywanie** (`WORD_TO_ROMAJI_TYPED`): pytanie nie ma opcji, a `TypedRomaji` porównuje tekst
+z `word.romaji` i `word.romaji_alt`, pomijając wielkość liter, spacje i znak na końcu.
+`NAME_TO_ROMAJI_TYPED` działa tak samo, ale na postaciach z anime (`ItemKind.CHARACTER`, własne tabele i zakres
+`seriesIds`), więc można je rozwijać niezależnie od słówek.
 
 Losowość przez wstrzykiwany `RandomGenerator`, żeby w testach dało się ustawić ziarno.
 
@@ -172,7 +178,13 @@ src/main/resources/db/migration/
 ├── V1__schema.sql           # DDL z 01-baza-danych.md
 ├── V2__kana.sql             # 46 podstawowych + dakuten + handakuten + yōon
 ├── V3__kana_similarity.sql  # pary łatwe do pomylenia
-└── V4__words_basic.sql      # pierwsza paczka słówek (+ tematy, tłumaczenia, word_kana)
+├── V4__words_basic.sql      # pierwsza paczka słówek (+ tematy, tłumaczenia, word_kana)
+├── V5__typed_exercise_type.sql       # nowa wartość enuma (musi być w osobnej migracji)
+├── V6__typed_answers_and_phrases.sql # question.answer_text, word.is_phrase
+├── V7__phrases_basic.sql    # pierwsza paczka zwrotów
+├── V8__name_exercise_type.sql        # nowa wartość enuma
+├── V9__anime_characters.sql # serie i postacie, character_id w question i user_progress
+└── V10__characters_basic.sql # Bleach, Jujutsu Kaisen, Youkoso
 ```
 
 - Jedna migracja = jedna logiczna zmiana; nazwa `V<n>__<opis>.sql`.
@@ -203,7 +215,8 @@ src/main/resources/db/migration/
 ## 6. Wdrożenie
 
 Backend działa produkcyjnie jako dwa kontenery z `compose.prod.yaml`: PostgreSQL i aplikacja z gotowego
-obrazu `hiccup-backend` (patrz [RUNNING.md](../RUNNING.md)).
+obrazu `hiccup-backend` (patrz [RUNNING.md](../RUNNING.md),
+aktualizacja: [DEPLOYMENT.md](../DEPLOYMENT.md)).
 
 Frontend i backend są w osobnych repozytoriach i budowane osobno. Docelowo oba pod **jednym originem**:
 reverse proxy (np. nginx) serwuje statyczny build Angulara i przekazuje `/api/**` do backendu.

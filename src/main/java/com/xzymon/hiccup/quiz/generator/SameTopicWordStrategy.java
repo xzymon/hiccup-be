@@ -30,7 +30,7 @@ class SameTopicWordStrategy implements DistractorStrategy {
 	@Override
 	public List<AnswerOption> candidates(int wordId, DistractorContext context) {
 		WordItem target = catalog.wordsById().get(wordId);
-		return shuffler.shuffled(catalog.words()).stream()
+		return shuffler.shuffled(catalog.singleWords()).stream()
 				.filter(w -> !Collections.disjoint(w.topicIds(), target.topicIds()))
 				.sorted(Comparator.comparingInt(w -> Math.abs(w.kana().length() - target.kana().length())))
 				.map(w -> AnswerOption.word(w.id(), DistractorKind.SIMILAR))

@@ -15,6 +15,7 @@ Frontend: osobne repozytorium `hiccup-frontend`.
 ## Uruchomienie
 
 Szczegóły (sama baza, WAR, zmienne środowiskowe, problemy): [RUNNING.md](RUNNING.md).
+Wdrożenie nowej wersji na produkcję: [DEPLOYMENT.md](DEPLOYMENT.md).
 
 Potrzebny jest Docker (PostgreSQL z `compose.yaml` i testy). JDK 25 Gradle pobierze sam.
 

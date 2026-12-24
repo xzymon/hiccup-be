@@ -1,7 +1,9 @@
 package com.xzymon.hiccup.catalog.api;
 
+import com.xzymon.hiccup.catalog.CharacterItem;
 import com.xzymon.hiccup.catalog.KanaItem;
 import com.xzymon.hiccup.catalog.WordItem;
+import com.xzymon.hiccup.generated.model.CharacterDto;
 import com.xzymon.hiccup.generated.model.KanaCategoryDto;
 import com.xzymon.hiccup.generated.model.KanaDto;
 import com.xzymon.hiccup.generated.model.ScriptDto;
@@ -34,7 +36,19 @@ public final class CatalogMapper {
 				.translations(word.translations())
 				.topicIds(word.topicIds())
 				.difficulty(word.difficulty())
-				.notes(word.notes());
+				.notes(word.notes())
+				.phrase(word.phrase());
+	}
+
+	public static CharacterDto toDto(CharacterItem character) {
+		return new CharacterDto()
+				.id(character.id())
+				.seriesId(character.series().id())
+				.familyKana(character.familyKana())
+				.givenKana(character.givenKana())
+				.kana(character.kana())
+				.romaji(character.romaji())
+				.romajiKunrei(character.romajiKunrei());
 	}
 
 }

@@ -3,6 +3,7 @@ package com.xzymon.hiccup.catalog;
 import com.xzymon.hiccup.IntegrationTest;
 import org.junit.jupiter.api.Test;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThan;
@@ -51,9 +52,17 @@ class CatalogApiIT extends IntegrationTest {
 	}
 
 	@Test
+	void marksPhrases() throws Exception {
+		mvc.perform(get("/api/words"))
+				.andExpect(jsonPath("$[?(@.phrase == true)]", hasSize(30)))
+				.andExpect(jsonPath("$[?(@.kana == 'これ は ねこ です')].romaji").value("kore wa neko desu"))
+				.andExpect(jsonPath("$[?(@.kana == 'ねこ')].phrase").value(false));
+	}
+
+	@Test
 	void listsTopicsWithWordCount() throws Exception {
 		mvc.perform(get("/api/topics")).andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(9)))
+				.andExpect(jsonPath("$", hasSize(10)))
 				.andExpect(jsonPath("$[*].wordCount", everyItem(greaterThan(0))));
 	}
 
@@ -67,6 +76,20 @@ class CatalogApiIT extends IntegrationTest {
 	void servesContract() throws Exception {
 		mvc.perform(get("/hiccup-api.yaml")).andExpect(status().isOk())
 				.andExpect(content().string(containsString("title: Hiccup API")));
+	}
+
+	@Test
+	void listsSeriesAndCharacters() throws Exception {
+		mvc.perform(get("/api/series")).andExpect(status().isOk())
+				.andExpect(jsonPath("$[*].name", contains("Bleach", "Jujutsu Kaisen", "Youkoso")))
+				.andExpect(jsonPath("$[*].characterCount", contains(19, 10, 43)));
+		int bleach = jdbc.sql("SELECT id FROM anime_series WHERE name = 'Bleach'").query(Integer.class).single();
+		mvc.perform(get("/api/characters").param("seriesId", "" + bleach)).andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(19)))
+				.andExpect(jsonPath("$[0].familyKana").value("くろさき"))
+				.andExpect(jsonPath("$[0].givenKana").value("いちご"))
+				.andExpect(jsonPath("$[0].kana").value("くろさき いちご"))
+				.andExpect(jsonPath("$[0].romaji").value("Kurosaki Ichigo"));
 	}
 
 }

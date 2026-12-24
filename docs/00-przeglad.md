@@ -17,8 +17,16 @@ Aplikacja śledzi postępy i pokazuje, co sprawia problemy (w tym: z czym konkre
 | `KANA_TO_ROMAJI`   | znak hiragany (`か`)       | 3–4 sylaby w romaji                       |
 | `PL_TO_WORD`       | słowo po polsku (`kot`)    | 2–3 słowa w hiraganie (`ねこ`, `いぬ`, …)   |
 | `WORD_TO_ROMAJI`   | słowo w hiraganie (`ねこ`)  | 2–3 zapisy w romaji (`neko`, `neto`, …)   |
+| `WORD_TO_ROMAJI_TYPED` | słowo lub zwrot w hiraganie (`これ は ねこ です`) | brak: romaji (Hepburn) się **wpisuje** (`kore wa neko desu`) |
+| `NAME_TO_ROMAJI_TYPED` | nazwisko i imię postaci z anime (`くろさき いちご`) | brak: romaji (Hepburn) się **wpisuje** (`Kurosaki Ichigo`) |
+
+Przy wpisywaniu nie mają znaczenia wielkość liter, spacje i znak na końcu zdania; reszta zapisu musi być
+zgodna z zasadami z punktu 3 (`susi` i `otosan` to błędy).
 
 Słowa trafiają do ćwiczeń dopiero wtedy, gdy wszystkie ich znaki są już opanowane ("odblokowane").
+
+Postacie z anime to osobne ćwiczenie z własnymi danymi (serie i postacie), niezależne od słówek. Kolejność jest
+japońska: **najpierw nazwisko, potem imię**, i w tej samej trzeba wpisać odpowiedź. Odblokowują się tak jak słowa.
 
 ## 3. Zasady zapisu romaji
 
@@ -37,7 +45,8 @@ Słowa trafiają do ćwiczeń dopiero wtedy, gdy wszystkie ich znaki są już op
 - **Małe `っ`** podwaja następną spółgłoskę: `きって` → `kitte`; przed `ち` w Hepburnie `tch`
   (`まっちゃ` → `matcha`, Kunrei `mattya`).
 - **`ん` przed samogłoską lub `y`** z apostrofem: `きんえん` → `kin'en`.
-- Partykuły `は`/`へ`/`を` (`wa`/`e`/`o`) na razie pomijamy: dotyczą zwrotów, nie pojedynczych słów.
+- **Zwroty:** słowa rozdziela spacja, a partykuły `は`/`へ`/`を` stoją osobno i czyta się je `wa`/`e`/`o`:
+  `すし を たべます` → `sushi o tabemasu` (przy wpisywaniu uznajemy też `wo`).
 
 ## 4. Architektura w skrócie
 
@@ -74,7 +83,8 @@ flowchart LR
 - **Logika quizu jest w backendzie.** Backend przy starcie sesji wybiera elementy do ćwiczenia,
   dobiera błędne odpowiedzi i zwraca od razu wszystkie pytania. Frontend nie wie, która opcja jest
   poprawna, dopóki nie wyśle odpowiedzi: dowiaduje się z `AnswerResult`.
-- Brak `optionId` w odpowiedzi = pytanie pominięte (liczone jako błąd).
+- Pytanie ma `answerMode`: `CHOICE` (odpowiedź w `optionId`) albo `TEXT` (odpowiedź w `text`, lista opcji
+  jest pusta). Brak odpowiedzi = pytanie pominięte (liczone jako błąd).
 - Frontend mierzy czas odpowiedzi (`responseMs`) i wysyła go razem z wyborem.
 - Pole opcjonalne, którego nie ma w odpowiedzi, oznacza "brak wartości" (bez `null`).
 - Błędy w formacie Problem Details (RFC 9457): 400 walidacja, 404 brak zasobu,
@@ -94,7 +104,7 @@ sequenceDiagram
     BE->>DB: INSERT quiz_session, question, question_option
     BE-->>FE: sesja + lista pytań z opcjami (bez oznaczenia poprawnej)
     loop każde pytanie
-        FE->>BE: POST /api/sessions/{id}/questions/{qid}/answer {optionId, responseMs}
+        FE->>BE: POST /api/sessions/{id}/questions/{qid}/answer {optionId albo text, responseMs}
         BE->>DB: UPDATE question, UPSERT user_progress
         BE-->>FE: wynik: poprawna?, która była poprawna, Hepburn + Kunrei, tłumaczenie
     end
@@ -109,6 +119,8 @@ sequenceDiagram
 | GET  | `/api/kana` | lista znaków (filtr kategorii) |
 | GET  | `/api/words` | lista słówek (filtr tematu / zawartego znaku) |
 | GET  | `/api/topics` | tematy słówek |
+| GET  | `/api/series` | serie anime |
+| GET  | `/api/characters` | postacie z anime (filtr serii) |
 | POST | `/api/sessions` | start sesji: zwraca wszystkie pytania z opcjami |
 | GET  | `/api/sessions` | historia sesji (stronicowana) |
 | GET  | `/api/sessions/{id}` | stan sesji (wznowienie; pytania z odpowiedzią mają `result`) |
@@ -118,6 +130,7 @@ sequenceDiagram
 | GET  | `/api/progress/summary` | ogólny postęp |
 | GET  | `/api/progress/kana` | stan każdego znaku (mapa opanowania na tabeli gojūon) |
 | GET  | `/api/progress/words` | stan słówek |
+| GET  | `/api/progress/characters` | stan postaci z anime |
 | GET  | `/api/progress/confusions` | najczęstsze pomyłki (`nu`: wybrane `め` zamiast `ぬ`, 7×) |
 
 Szczegóły (pola, walidacja, kody błędów): `api/hiccup-api.yaml`.

@@ -5,9 +5,11 @@ import java.util.List;
 import com.xzymon.hiccup.catalog.CatalogService;
 import com.xzymon.hiccup.catalog.domain.Script;
 import com.xzymon.hiccup.generated.api.CatalogApi;
+import com.xzymon.hiccup.generated.model.CharacterDto;
 import com.xzymon.hiccup.generated.model.KanaCategoryDto;
 import com.xzymon.hiccup.generated.model.KanaDto;
 import com.xzymon.hiccup.generated.model.ScriptDto;
+import com.xzymon.hiccup.generated.model.SeriesDto;
 import com.xzymon.hiccup.generated.model.TopicDto;
 import com.xzymon.hiccup.generated.model.WordDto;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +43,19 @@ class CatalogController implements CatalogApi {
 		return ResponseEntity.ok(catalog.topics().stream()
 				.map(t -> new TopicDto().id(t.id()).name(t.name()).wordCount(catalog.words(t.id()).size()))
 				.toList());
+	}
+
+	@Override
+	public ResponseEntity<List<SeriesDto>> listSeries() {
+		return ResponseEntity.ok(catalog.series().stream()
+				.map(s -> new SeriesDto().id(s.id()).name(s.name())
+						.characterCount(catalog.characters(s.id()).size()))
+				.toList());
+	}
+
+	@Override
+	public ResponseEntity<List<CharacterDto>> listCharacters(Integer seriesId) {
+		return ResponseEntity.ok(catalog.characters(seriesId).stream().map(CatalogMapper::toDto).toList());
 	}
 
 }

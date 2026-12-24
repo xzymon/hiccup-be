@@ -12,11 +12,13 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.xzymon.hiccup.catalog.CatalogService;
+import com.xzymon.hiccup.catalog.CharacterItem;
 import com.xzymon.hiccup.catalog.KanaItem;
 import com.xzymon.hiccup.catalog.WordItem;
 import com.xzymon.hiccup.catalog.domain.Script;
 import com.xzymon.hiccup.common.ExerciseType;
 import com.xzymon.hiccup.common.HiccupProperties;
+import com.xzymon.hiccup.common.ItemKind;
 import com.xzymon.hiccup.progress.domain.UserProgress;
 import com.xzymon.hiccup.progress.repository.AnswerStatsRepository;
 import com.xzymon.hiccup.progress.repository.AnswerStatsRepository.AnswerTotals;
@@ -45,13 +47,16 @@ public class ProgressService {
 	public record WordState(WordItem word, Mastery mastery, boolean unlocked, List<Stats> stats) {
 	}
 
+	public record CharacterState(CharacterItem character, Mastery mastery, boolean unlocked, List<Stats> stats) {
+	}
+
 	public record ConfusionView(ExerciseType exerciseType, String prompt, String expected, String chosen, int count,
 			Instant lastAt) {
 	}
 
 	/** {@code accuracyLast7Days} = null, gdy w ostatnich 7 dniach nie było odpowiedzi. */
 	public record Summary(int kanaTotal, int kanaLearned, int kanaLearning, int wordsTotal, int wordsUnlocked,
-			int wordsLearned, int dueNow, long answersTotal, Double accuracyLast7Days, int currentStreakDays) {
+			int wordsLearned, int charactersTotal, int charactersUnlocked, int charactersLearned, int dueNow, long answersTotal, Double accuracyLast7Days, int currentStreakDays) {
 	}
 
 	private final UserProgressRepository progressRepository;
@@ -61,15 +66,19 @@ public class ProgressService {
 	private final HiccupProperties properties;
 	private final Clock clock;
 
-	/** Uwzględnia odpowiedź w postępie; {@code itemId} to id znaku albo słowa. */
+	/** Uwzględnia odpowiedź w postępie; {@code itemId} to id znaku, słowa albo postaci. */
 	@Transactional
 	public void record(int userId, ExerciseType type, int itemId, boolean correct, int responseMs, Instant now) {
-		Integer kanaId = type.isAboutKana() ? itemId : null;
-		Integer wordId = type.isAboutKana() ? null : itemId;
-		progressRepository.insertIfAbsent(userId, type.name(), kanaId, wordId);
-		UserProgress progress = (type.isAboutKana()
-				? progressRepository.findByUserIdAndExerciseTypeAndKanaId(userId, type, kanaId)
-				: progressRepository.findByUserIdAndExerciseTypeAndWordId(userId, type, wordId)).orElseThrow();
+		ItemKind kind = type.itemKind();
+		progressRepository.insertIfAbsent(userId, type.name(),
+				kind == ItemKind.KANA ? itemId : null,
+				kind == ItemKind.WORD ? itemId : null,
+				kind == ItemKind.CHARACTER ? itemId : null);
+		UserProgress progress = (switch (kind) {
+			case KANA -> progressRepository.findByUserIdAndExerciseTypeAndKanaId(userId, type, itemId);
+			case WORD -> progressRepository.findByUserIdAndExerciseTypeAndWordId(userId, type, itemId);
+			case CHARACTER -> progressRepository.findByUserIdAndExerciseTypeAndCharacterId(userId, type, itemId);
+		}).orElseThrow();
 		int box = scheduler.nextBox(progress.getLeitnerBox(), correct);
 		progress.recordAnswer(correct, responseMs, box, now, scheduler.nextDueAt(box, now));
 	}
@@ -100,11 +109,16 @@ public class ProgressService {
 		return wordStates(practised(userId), catalog.words(topicId));
 	}
 
+	public List<CharacterState> characterProgress(int userId, Integer seriesId) {
+		return characterStates(practised(userId), catalog.characters(seriesId));
+	}
+
 	public Summary summary(int userId) {
 		Instant now = clock.instant();
 		List<UserProgress> practised = practised(userId);
 		List<KanaState> kana = kanaStates(practised, catalog.kana());
 		List<WordState> words = wordStates(practised, catalog.words());
+		List<CharacterState> characters = characterStates(practised, catalog.characters(null));
 		AnswerTotals answers = answerStats.countAnswers(userId, now.minus(Duration.ofDays(7)));
 		return new Summary(
 				kana.size(),
@@ -113,6 +127,9 @@ public class ProgressService {
 				words.size(),
 				(int) words.stream().filter(WordState::unlocked).count(),
 				(int) words.stream().filter(w -> w.mastery() == Mastery.LEARNED).count(),
+				characters.size(),
+				(int) characters.stream().filter(CharacterState::unlocked).count(),
+				(int) characters.stream().filter(c -> c.mastery() == Mastery.LEARNED).count(),
 				(int) practised.stream().filter(p -> !p.getNextDueAt().isAfter(now)).count(),
 				answers.total(),
 				answers.recent() == 0 ? null : (double) answers.recentCorrect() / answers.recent(),
@@ -124,20 +141,26 @@ public class ProgressService {
 				? Arrays.asList(ExerciseType.values()) : types;
 		Map<Integer, KanaItem> kana = catalog.kanaById();
 		Map<Integer, WordItem> words = catalog.wordsById();
+		Map<Integer, CharacterItem> characters = catalog.charactersById();
 		return answerStats.findConfusions(userId, effectiveTypes, since == null ? Instant.EPOCH : since, limit)
 				.stream()
-				.map(row -> toView(row, kana, words))
+				.map(row -> toView(row, kana, words, characters))
 				.toList();
 	}
 
-	private static ConfusionView toView(ConfusionRow row, Map<Integer, KanaItem> kana, Map<Integer, WordItem> words) {
+	private static ConfusionView toView(ConfusionRow row, Map<Integer, KanaItem> kana, Map<Integer, WordItem> words,
+			Map<Integer, CharacterItem> characters) {
 		KanaItem k = kana.get(row.kanaId());
 		WordItem w = words.get(row.wordId());
 		return switch (row.exerciseType()) {
 			case ROMAJI_TO_KANA -> view(row, k.romaji(), k.glyph(), kana.get(row.chosenKanaId()).glyph());
 			case KANA_TO_ROMAJI -> view(row, k.glyph(), k.romaji(), kana.get(row.chosenKanaId()).romaji());
 			case PL_TO_WORD -> view(row, w.primaryTranslation(), w.kana(), words.get(row.chosenWordId()).kana());
-			case WORD_TO_ROMAJI -> view(row, w.kana(), w.romaji(), row.chosenText());
+			case WORD_TO_ROMAJI, WORD_TO_ROMAJI_TYPED -> view(row, w.kana(), w.romaji(), row.chosenText());
+			case NAME_TO_ROMAJI_TYPED -> {
+				CharacterItem c = characters.get(row.characterId());
+				yield view(row, c.kana(), c.romaji(), row.chosenText());
+			}
 		};
 	}
 
@@ -180,7 +203,7 @@ public class ProgressService {
 	/** Znak jest opanowany, gdy umiem go odczytać: ta sama reguła odblokowuje słowa. */
 	private List<KanaState> kanaStates(List<UserProgress> practised, List<KanaItem> items) {
 		Set<Integer> learned = learnedKanaIds(practised);
-		Map<Integer, List<UserProgress>> byItem = byItem(practised, true);
+		Map<Integer, List<UserProgress>> byItem = byItem(practised, ItemKind.KANA);
 		return items.stream().map(k -> {
 			List<UserProgress> own = byItem.getOrDefault(k.id(), List.of());
 			Mastery mastery = own.isEmpty() ? Mastery.NEW
@@ -189,21 +212,39 @@ public class ProgressService {
 		}).toList();
 	}
 
-	/** Słowo jest opanowane, gdy jest opanowane w obu ćwiczeniach ze słówek. */
+	/** Słowo jest opanowane, gdy jest opanowane w obu ćwiczeniach z wyborem, a zwrot, gdy we wpisywaniu. */
 	private List<WordState> wordStates(List<UserProgress> practised, List<WordItem> items) {
 		Set<Integer> learnedKana = learnedKanaIds(practised);
-		Map<Integer, List<UserProgress>> byItem = byItem(practised, false);
+		Map<Integer, List<UserProgress>> byItem = byItem(practised, ItemKind.WORD);
 		return items.stream().map(w -> {
 			List<UserProgress> own = byItem.getOrDefault(w.id(), List.of());
 			Mastery mastery = own.isEmpty() ? Mastery.NEW
-					: own.stream().filter(this::isLearned).count() == 2 ? Mastery.LEARNED : Mastery.LEARNING;
+					: isWordLearned(w, own) ? Mastery.LEARNED : Mastery.LEARNING;
 			return new WordState(w, mastery, learnedKana.containsAll(w.kanaIds()), stats(own));
 		}).toList();
 	}
 
-	private static Map<Integer, List<UserProgress>> byItem(List<UserProgress> practised, boolean aboutKana) {
+	private List<CharacterState> characterStates(List<UserProgress> practised, List<CharacterItem> items) {
+		Set<Integer> learnedKana = learnedKanaIds(practised);
+		Map<Integer, List<UserProgress>> byItem = byItem(practised, ItemKind.CHARACTER);
+		return items.stream().map(c -> {
+			List<UserProgress> own = byItem.getOrDefault(c.id(), List.of());
+			Mastery mastery = own.isEmpty() ? Mastery.NEW
+					: own.stream().allMatch(this::isLearned) ? Mastery.LEARNED : Mastery.LEARNING;
+			return new CharacterState(c, mastery, learnedKana.containsAll(c.kanaIds()), stats(own));
+		}).toList();
+	}
+
+	private boolean isWordLearned(WordItem word, List<UserProgress> own) {
+		Set<ExerciseType> required = word.phrase() ? Set.of(ExerciseType.WORD_TO_ROMAJI_TYPED)
+				: Set.of(ExerciseType.PL_TO_WORD, ExerciseType.WORD_TO_ROMAJI);
+		return own.stream().filter(this::isLearned).map(UserProgress::getExerciseType)
+				.collect(Collectors.toSet()).containsAll(required);
+	}
+
+	private static Map<Integer, List<UserProgress>> byItem(List<UserProgress> practised, ItemKind kind) {
 		return practised.stream()
-				.filter(p -> p.getExerciseType().isAboutKana() == aboutKana)
+				.filter(p -> p.getExerciseType().itemKind() == kind)
 				.collect(Collectors.groupingBy(UserProgress::getItemId));
 	}
 

@@ -1,13 +1,17 @@
 package com.xzymon.hiccup.romaji;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Hiragana → romaji (Hepburn i Kunrei) wg zasad z docs/00-przeglad.md: długie samogłoski znak po znaku,
  * podwajanie po {@code っ} ({@code tch} w Hepburnie), apostrof po {@code ん} przed samogłoską i {@code y}.
+ * W zwrotach słowa rozdziela spacja, a osobno stojące {@code は}, {@code へ}, {@code を} to partykuły
+ * ({@code wa}, {@code e}, {@code o}).
  */
 public final class RomajiConverter {
 
@@ -17,6 +21,8 @@ public final class RomajiConverter {
 
 	private record Syllable(String hepburn, String kunrei) {
 	}
+
+	private static final Map<String, String> PARTICLES = Map.of("は", "wa", "へ", "e", "を", "o");
 
 	private static final Map<String, Syllable> SYLLABLES = buildSyllables();
 
@@ -47,7 +53,16 @@ public final class RomajiConverter {
 		return result;
 	}
 
-	private static String convert(String kana, boolean hepburn) {
+	private static String convert(String text, boolean hepburn) {
+		if (!text.contains(" ")) {
+			return convertWord(text, hepburn);
+		}
+		return Arrays.stream(text.split(" "))
+				.map(word -> PARTICLES.containsKey(word) ? PARTICLES.get(word) : convertWord(word, hepburn))
+				.collect(Collectors.joining(" "));
+	}
+
+	private static String convertWord(String kana, boolean hepburn) {
 		StringBuilder out = new StringBuilder();
 		String previous = "";
 		for (String token : split(kana)) {

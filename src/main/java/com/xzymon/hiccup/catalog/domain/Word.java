@@ -43,6 +43,10 @@ public class Word {
 
 	private String notes;
 
+	/** Zwrot z kilku słów rozdzielonych spacją. */
+	@Column(name = "is_phrase")
+	private boolean phrase;
+
 	/** Główne tłumaczenie jest pierwsze. */
 	@OneToMany(mappedBy = "word")
 	@OrderBy("primary DESC, id")

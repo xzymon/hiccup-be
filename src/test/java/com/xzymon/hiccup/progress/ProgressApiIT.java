@@ -36,7 +36,7 @@ class ProgressApiIT extends IntegrationTest {
 	void emptySummary() throws Exception {
 		mvc.perform(get("/api/progress/summary")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.kanaTotal").value(104))
-				.andExpect(jsonPath("$.wordsTotal").value(109))
+				.andExpect(jsonPath("$.wordsTotal").value(139))
 				.andExpect(jsonPath("$.wordsUnlocked").value(0))
 				.andExpect(jsonPath("$.answersTotal").value(0))
 				.andExpect(jsonPath("$.accuracyLast7Days").doesNotExist())
@@ -65,8 +65,8 @@ class ProgressApiIT extends IntegrationTest {
 				.andExpect(jsonPath("$[0].stats[0].accuracy").value(1.0));
 		playSession("PL_TO_WORD");
 		mvc.perform(get("/api/progress/words")).andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(109)))
-				.andExpect(jsonPath("$[?(@.unlocked == true)]", hasSize(109)))
+				.andExpect(jsonPath("$", hasSize(139)))
+				.andExpect(jsonPath("$[?(@.unlocked == true)]", hasSize(139)))
 				.andExpect(jsonPath("$[?(@.mastery == 'LEARNING')]", hasSize(5)));
 	}
 
@@ -87,6 +87,54 @@ class ProgressApiIT extends IntegrationTest {
 				.andExpect(jsonPath("$", hasSize(0)));
 		mvc.perform(get("/api/progress/confusions").param("limit", "0")).andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.errors[0].field").value("limit"));
+	}
+
+	@Test
+	void typedMistakesAndPhraseMastery() throws Exception {
+		learnAllKana();
+		int topic = jdbc.sql("SELECT id FROM topic WHERE name = 'zwroty'").query(Integer.class).single();
+		String json = mvc.perform(post("/api/sessions").contentType(APPLICATION_JSON).content("""
+				{"exerciseTypes": ["WORD_TO_ROMAJI_TYPED"], "questionCount": 5, "topicIds": [%d]}""".formatted(topic)))
+				.andReturn().getResponse().getContentAsString();
+		Object session = JsonPath.read(json, "$.id");
+		List<Object> ids = JsonPath.read(json, "$.questions[*].id");
+		for (String body : List.of("{\"text\": \"Zle\", \"responseMs\": 1}", "{\"responseMs\": 1}")) {
+			mvc.perform(post("/api/sessions/{s}/questions/{q}/answer", session, ids.get(body.contains("text") ? 0 : 1))
+					.contentType(APPLICATION_JSON).content(body)).andExpect(status().isOk());
+		}
+		mvc.perform(get("/api/progress/confusions")).andExpect(jsonPath("$", hasSize(1)))
+				.andExpect(jsonPath("$[0].exerciseType").value("WORD_TO_ROMAJI_TYPED"))
+				.andExpect(jsonPath("$[0].prompt").value(JsonPath.<String>read(json, "$.questions[0].prompt")))
+				.andExpect(jsonPath("$[0].chosen").value("zle"));
+
+		jdbc.sql("UPDATE user_progress SET leitner_box = 2 WHERE exercise_type = 'WORD_TO_ROMAJI_TYPED'").update();
+		mvc.perform(get("/api/progress/words"))
+				.andExpect(jsonPath("$[?(@.mastery == 'LEARNED')]", hasSize(2)));
+	}
+
+	@Test
+	void characterProgress() throws Exception {
+		learnAllKana();
+		String json = mvc.perform(post("/api/sessions").contentType(APPLICATION_JSON)
+				.content("{\"exerciseTypes\": [\"NAME_TO_ROMAJI_TYPED\"], \"questionCount\": 5}"))
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		mvc.perform(post("/api/sessions/{s}/questions/{q}/answer", JsonPath.<Object>read(json, "$.id"),
+				JsonPath.<Object>read(json, "$.questions[0].id")).contentType(APPLICATION_JSON)
+				.content("{\"text\": \"zle\", \"responseMs\": 1}")).andExpect(status().isOk());
+
+		mvc.perform(get("/api/progress/characters")).andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(72)))
+				.andExpect(jsonPath("$[?(@.unlocked == true)]", hasSize(72)))
+				.andExpect(jsonPath("$[?(@.mastery == 'LEARNING')]", hasSize(1)));
+		mvc.perform(get("/api/progress/confusions"))
+				.andExpect(jsonPath("$[0].prompt").value(JsonPath.<String>read(json, "$.questions[0].prompt")))
+				.andExpect(jsonPath("$[0].chosen").value("zle"));
+		jdbc.sql("UPDATE user_progress SET leitner_box = 2 WHERE character_id IS NOT NULL").update();
+		mvc.perform(get("/api/progress/summary"))
+				.andExpect(jsonPath("$.charactersTotal").value(72))
+				.andExpect(jsonPath("$.charactersUnlocked").value(72))
+				.andExpect(jsonPath("$.charactersLearned").value(1))
+				.andExpect(jsonPath("$.wordsLearned").value(0));
 	}
 
 }

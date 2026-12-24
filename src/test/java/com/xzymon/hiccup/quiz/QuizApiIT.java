@@ -242,4 +242,106 @@ class QuizApiIT extends IntegrationTest {
 				.andExpect(jsonPath("$.items[0].answeredCount").value(0));
 	}
 
+	private String typedSession() throws Exception {
+		return created("""
+				{"exerciseTypes": ["WORD_TO_ROMAJI_TYPED"], "questionCount": 100, "includeLockedWords": true}""");
+	}
+
+	@Test
+	void typedExerciseAsksForWordsAndPhrasesWithoutOptions() throws Exception {
+		String json = typedSession();
+		assertThat(JsonPath.<List<String>>read(json, "$.questions[*].answerMode")).hasSize(100).containsOnly("TEXT");
+		assertThat(JsonPath.<List<List<Object>>>read(json, "$.questions[*].options")).allMatch(List::isEmpty);
+		assertThat(JsonPath.<List<String>>read(json, "$.questions[*].prompt"))
+				.anyMatch(p -> p.contains(" ")).anyMatch(p -> !p.contains(" "));
+		assertThat(json).doesNotContain("orrect");
+	}
+
+	@Test
+	void checksTypedAnswers() throws Exception {
+		int topic = jdbc.sql("SELECT id FROM topic WHERE name = 'zwroty'").query(Integer.class).single();
+		String json = created("""
+				{"exerciseTypes": ["WORD_TO_ROMAJI_TYPED"], "questionCount": 50, "topicIds": [%d],
+				 "includeLockedWords": true}""".formatted(topic));
+		Object session = JsonPath.read(json, "$.id");
+
+		typed(session, json, "これ は ねこ です", " Kore wa NEKO desu. ")
+				.andExpect(jsonPath("$.correct").value(true))
+				.andExpect(jsonPath("$.answerText").value("kore wa neko desu"))
+				.andExpect(jsonPath("$.correctOptionId").doesNotExist())
+				.andExpect(jsonPath("$.feedback.translations[0]").value("to jest kot"));
+		typed(session, json, "みず を ください", "mizu wo kudasai").andExpect(jsonPath("$.correct").value(true));
+		typed(session, json, "おはよう ございます", "ohayougozaimasu").andExpect(jsonPath("$.correct").value(true));
+		// Kunrei to nie Hepburn
+		typed(session, json, "すし を たべます", "susi o tabemasu").andExpect(jsonPath("$.correct").value(false))
+				.andExpect(jsonPath("$.feedback.romaji").value("sushi o tabemasu"))
+				.andExpect(jsonPath("$.feedback.romajiKunrei").value("susi o tabemasu"));
+		typed(session, json, "しろい いぬ", "   ").andExpect(jsonPath("$.correct").value(false))
+				.andExpect(jsonPath("$.answerText").doesNotExist());
+
+		mvc.perform(get("/api/sessions/{id}/summary", session)).andExpect(jsonPath("$.correctCount").value(3))
+				.andExpect(jsonPath("$.mistakes", hasSize(2)))
+				.andExpect(jsonPath("$.mistakes[?(@.prompt == 'すし を たべます')].chosenLabel").value("susi o tabemasu"))
+				.andExpect(jsonPath("$.mistakes[?(@.prompt == 'すし を たべます')].correctLabel").value("sushi o tabemasu"));
+	}
+
+	private ResultActions typed(Object session, String json, String prompt, String text) throws Exception {
+		List<Object> ids = JsonPath.read(json, "$.questions[?(@.prompt == '" + prompt + "')].id");
+		return answer(session, ids.getFirst(), "{\"text\": \"%s\", \"responseMs\": 10}".formatted(text))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void rejectsAnswerOfWrongKind() throws Exception {
+		String typed = typedSession();
+		answer(JsonPath.read(typed, "$.id"), JsonPath.read(typed, "$.questions[0].id"),
+				"{\"optionId\": 1, \"responseMs\": 1}").andExpect(status().isBadRequest());
+		answer(JsonPath.read(typed, "$.id"), JsonPath.read(typed, "$.questions[0].id"),
+				"{\"text\": \"%s\", \"responseMs\": 1}".formatted("a".repeat(201))).andExpect(status().isBadRequest());
+		String choice = created("{\"exerciseTypes\": [\"KANA_TO_ROMAJI\"], \"questionCount\": 5}");
+		assertThat(JsonPath.<List<String>>read(choice, "$.questions[*].answerMode")).containsOnly("CHOICE");
+		answer(JsonPath.read(choice, "$.id"), JsonPath.read(choice, "$.questions[0].id"),
+				"{\"text\": \"a\", \"responseMs\": 1}").andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void namesAreSeparateExerciseWithTypedAnswers() throws Exception {
+		int bleach = jdbc.sql("SELECT id FROM anime_series WHERE name = 'Bleach'").query(Integer.class).single();
+		String body = "{\"exerciseTypes\": [\"NAME_TO_ROMAJI_TYPED\"], \"questionCount\": 50, \"seriesIds\": [%d]}"
+				.formatted(bleach);
+		create(body).andExpect(status().isUnprocessableContent()); // znaki jeszcze nieopanowane
+		learnAllKana();
+		String json = created(body);
+		Object session = JsonPath.read(json, "$.id");
+		assertThat(JsonPath.<List<String>>read(json, "$.questions[*].answerMode")).hasSize(19).containsOnly("TEXT");
+
+		typed(session, json, "くろさき いちご", "kurosaki ichigo").andExpect(jsonPath("$.correct").value(true))
+				.andExpect(jsonPath("$.feedback.romaji").value("Kurosaki Ichigo"))
+				.andExpect(jsonPath("$.feedback.romajiKunrei").value("Kurosaki Itigo"))
+				.andExpect(jsonPath("$.feedback.series").value("Bleach"))
+				.andExpect(jsonPath("$.feedback.translations").doesNotExist());
+		typed(session, json, "くちき るきあ", "rukia kuchiki").andExpect(jsonPath("$.correct").value(false));
+		mvc.perform(post("/api/sessions/{id}/finish", session)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.mistakes[0].chosenLabel").value("rukia kuchiki"))
+				.andExpect(jsonPath("$.mistakes[0].correctLabel").value("Kuchiki Rukia"));
+	}
+
+	@Test
+	void namesDoNotMixWithOtherExercises() throws Exception {
+		String words = typedSession();
+		assertThat(JsonPath.<List<String>>read(words, "$.questions[*].prompt")).doesNotContain("くろさき いちご");
+		String both = created("""
+				{"exerciseTypes": ["WORD_TO_ROMAJI_TYPED", "NAME_TO_ROMAJI_TYPED"], "questionCount": 10,
+				 "includeLockedWords": true}""");
+		List<String> types = JsonPath.read(both, "$.questions[*].exerciseType");
+		assertThat(types).filteredOn("NAME_TO_ROMAJI_TYPED"::equals).hasSize(5);
+	}
+
+	@Test
+	void readsSessionSavedBeforeCharactersWereAdded() throws Exception {
+		Object id = JsonPath.read(created("{\"exerciseTypes\": [\"KANA_TO_ROMAJI\"], \"questionCount\": 5}"), "$.id");
+		jdbc.sql("UPDATE quiz_session SET config = config - 'seriesIds'").update();
+		mvc.perform(get("/api/sessions/{id}", id)).andExpect(status().isOk());
+	}
+
 }

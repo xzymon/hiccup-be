@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Hiccup API
-  version: 0.1.0
+  version: 0.3.0
   summary: Nauka hiragany i podstawowych słówek japońskich.
   description: |
     Kontrakt REST API aplikacji Hiccup (API-first: z tego pliku generowany jest kod backendu
@@ -91,6 +91,39 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Topic' }
 
+  /api/series:
+    get:
+      tags: [Catalog]
+      operationId: listSeries
+      summary: Lista serii anime
+      responses:
+        '200':
+          description: Lista serii
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Series' }
+
+  /api/characters:
+    get:
+      tags: [Catalog]
+      operationId: listCharacters
+      summary: Lista postaci z anime
+      parameters:
+        - name: seriesId
+          in: query
+          description: Tylko postacie z danej serii.
+          schema: { type: integer, format: int32 }
+      responses:
+        '200':
+          description: Lista postaci
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Character' }
+
   # ───────────────────────────── Quiz ─────────────────────────────
   /api/sessions:
     post:
@@ -166,7 +199,8 @@ paths:
       description: |
         Zapisuje odpowiedź, aktualizuje postęp i zwraca wynik z informacją zwrotną
         (poprawna opcja, zapis Hepburna i Kunrei, tłumaczenie).
-        Brak `optionId` oznacza pominięcie pytania (liczone jako błędna odpowiedź).
+        W pytaniach `CHOICE` odpowiedzią jest `optionId`, w pytaniach `TEXT` pole `text`; użycie
+        niewłaściwego pola to błąd 400. Brak obu oznacza pominięcie pytania (liczone jako błędna odpowiedź).
       requestBody:
         required: true
         content:
@@ -267,6 +301,24 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/WordProgress' }
+
+  /api/progress/characters:
+    get:
+      tags: [Progress]
+      operationId: getCharacterProgress
+      summary: Postęp dla każdej postaci
+      parameters:
+        - name: seriesId
+          in: query
+          schema: { type: integer, format: int32 }
+      responses:
+        '200':
+          description: Postęp dla postaci
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CharacterProgress' }
 
   /api/progress/confusions:
     get:
@@ -385,7 +437,17 @@ components:
         - `KANA_TO_ROMAJI`: znak → wybór sylaby w romaji
         - `PL_TO_WORD`: słowo po polsku → wybór słowa w hiraganie
         - `WORD_TO_ROMAJI`: słowo w hiraganie → wybór zapisu w romaji
-      enum: [ROMAJI_TO_KANA, KANA_TO_ROMAJI, PL_TO_WORD, WORD_TO_ROMAJI]
+        - `WORD_TO_ROMAJI_TYPED`: słowo lub zwrot w hiraganie → wpisanie zapisu w romaji (Hepburn)
+        - `NAME_TO_ROMAJI_TYPED`: nazwisko i imię postaci z anime → wpisanie zapisu w romaji (Hepburn)
+      enum: [ROMAJI_TO_KANA, KANA_TO_ROMAJI, PL_TO_WORD, WORD_TO_ROMAJI, WORD_TO_ROMAJI_TYPED, NAME_TO_ROMAJI_TYPED]
+
+    AnswerMode:
+      type: string
+      description: |
+        Sposób odpowiadania na pytanie:
+        - `CHOICE`: wybór jednej z opcji (`optionId`)
+        - `TEXT`: wpisanie odpowiedzi (`text`)
+      enum: [CHOICE, TEXT]
 
     TextKind:
       type: string
@@ -418,7 +480,7 @@ components:
 
     Word:
       type: object
-      required: [id, kana, romaji, romajiKunrei, translations, topicIds, difficulty]
+      required: [id, kana, romaji, romajiKunrei, translations, topicIds, difficulty, phrase]
       properties:
         id:           { type: integer, format: int32 }
         kana:         { type: string, examples: [ちかてつ] }
@@ -435,6 +497,11 @@ components:
           items: { type: integer, format: int32 }
         difficulty: { type: integer, format: int32, minimum: 1, maximum: 5 }
         notes:      { type: string }
+        phrase:
+          type: boolean
+          description: |
+            Czy to zwrot z kilku słów (w `kana` i `romaji` rozdzielonych spacją). Zwroty występują tylko
+            w ćwiczeniu `WORD_TO_ROMAJI_TYPED`.
 
     Topic:
       type: object
@@ -443,6 +510,28 @@ components:
         id:        { type: integer, format: int32 }
         name:      { type: string, examples: [zwierzęta] }
         wordCount: { type: integer, format: int32 }
+
+    Series:
+      type: object
+      description: Seria anime.
+      required: [id, name, characterCount]
+      properties:
+        id:             { type: integer, format: int32 }
+        name:           { type: string, examples: [Bleach] }
+        characterCount: { type: integer, format: int32 }
+
+    Character:
+      type: object
+      description: Postać z anime. Pełne zapisy mają kolejność japońską, czyli najpierw nazwisko.
+      required: [id, seriesId, givenKana, kana, romaji, romajiKunrei]
+      properties:
+        id:           { type: integer, format: int32 }
+        seriesId:     { type: integer, format: int32 }
+        familyKana:   { type: string, description: Nazwisko (brak = postać ma tylko imię), examples: [くろさき] }
+        givenKana:    { type: string, description: Imię, examples: [いちご] }
+        kana:         { type: string, description: Nazwisko i imię, examples: [くろさき いちご] }
+        romaji:       { type: string, description: Hepburn, examples: [Kurosaki Ichigo] }
+        romajiKunrei: { type: string, description: Kunrei, examples: [Kurosaki Itigo] }
 
     # ───────────── Quiz ─────────────
     CreateSessionRequest:
@@ -485,10 +574,15 @@ components:
           description: Zakres słówek; brak = wszystkie tematy.
           uniqueItems: true
           items: { type: integer, format: int32 }
+        seriesIds:
+          type: array
+          description: Zakres postaci; brak = wszystkie serie.
+          uniqueItems: true
+          items: { type: integer, format: int32 }
         includeLockedWords:
           type: boolean
           description: |
-            Czy w ćwiczeniach ze słówek używać też słów zawierających znaki, których jeszcze
+            Czy w ćwiczeniach ze słówek i imion używać też tych, które zawierają znaki, których jeszcze
             nie opanowałem.
           default: false
 
@@ -509,18 +603,21 @@ components:
 
     Question:
       type: object
-      required: [id, ordinal, exerciseType, prompt, promptKind, optionKind, options]
+      required: [id, ordinal, exerciseType, answerMode, prompt, promptKind, optionKind, options]
       properties:
         id:           { type: integer, format: int64 }
         ordinal:      { type: integer, format: int32, description: 'Numer pytania w sesji, od 1.' }
         exerciseType: { $ref: '#/components/schemas/ExerciseType' }
-        prompt:       { type: string, description: Treść pytania, examples: [ka, か, kot, ねこ] }
+        answerMode:   { $ref: '#/components/schemas/AnswerMode' }
+        prompt:       { type: string, description: Treść pytania, examples: [ka, か, kot, ねこ, これ は ねこ です] }
         promptKind:   { $ref: '#/components/schemas/TextKind' }
-        optionKind:   { $ref: '#/components/schemas/TextKind' }
+        optionKind:
+          $ref: '#/components/schemas/TextKind'
+          description: Rodzaj tekstu opcji albo wpisywanej odpowiedzi.
         options:
           type: array
-          description: Opcje w kolejności wyświetlania.
-          minItems: 2
+          description: Opcje w kolejności wyświetlania; pusta lista, gdy `answerMode` = `TEXT`.
+          minItems: 0
           maxItems: 4
           items: { $ref: '#/components/schemas/QuestionOption' }
         result:
@@ -536,12 +633,19 @@ components:
 
     AnswerRequest:
       type: object
+      description: Brak `optionId` i `text` oznacza pominięcie pytania.
       required: [responseMs]
       properties:
         optionId:
           type: integer
           format: int64
-          description: Wybrana opcja; brak = pytanie pominięte.
+          description: Wybrana opcja (tylko pytania `CHOICE`).
+        text:
+          type: string
+          maxLength: 200
+          description: |
+            Wpisana odpowiedź (tylko pytania `TEXT`). Wielkość liter, spacje i końcowe `.`, `!`, `?` nie mają
+            znaczenia. Pusty tekst = pytanie pominięte.
         responseMs:
           type: integer
           format: int32
@@ -550,11 +654,12 @@ components:
 
     AnswerResult:
       type: object
-      required: [correct, correctOptionId, feedback]
+      required: [correct, feedback]
       properties:
         correct:         { type: boolean }
-        chosenOptionId:  { type: integer, format: int64, description: Brak = pytanie pominięte. }
-        correctOptionId: { type: integer, format: int64 }
+        chosenOptionId:  { type: integer, format: int64, description: Brak = pytanie pominięte albo `TEXT`. }
+        correctOptionId: { type: integer, format: int64, description: Tylko pytania `CHOICE`. }
+        answerText:      { type: string, description: 'Wpisana odpowiedź (tylko pytania `TEXT`); brak = pytanie pominięte. Poprawny zapis jest w `feedback.romaji`.' }
         feedback:        { $ref: '#/components/schemas/Feedback' }
 
     Feedback:
@@ -573,6 +678,10 @@ components:
           description: Tłumaczenia (tylko dla słówek).
           items: { type: string }
           examples: [[metro]]
+        series:
+          type: string
+          description: Seria, z której pochodzi postać (tylko dla postaci).
+          examples: [Bleach]
 
     SessionSummary:
       type: object
@@ -602,7 +711,7 @@ components:
         questionId:   { type: integer, format: int64 }
         exerciseType: { $ref: '#/components/schemas/ExerciseType' }
         prompt:       { type: string }
-        chosenLabel:  { type: string, description: Brak = pytanie pominięte. }
+        chosenLabel:  { type: string, description: Wybrana opcja albo wpisany tekst; brak = pytanie pominięte. }
         correctLabel: { type: string }
         feedback:     { $ref: '#/components/schemas/Feedback' }
 
@@ -641,6 +750,9 @@ components:
         - wordsTotal
         - wordsUnlocked
         - wordsLearned
+        - charactersTotal
+        - charactersUnlocked
+        - charactersLearned
         - dueNow
         - answersTotal
         - currentStreakDays
@@ -651,6 +763,9 @@ components:
         wordsTotal:    { type: integer, format: int32 }
         wordsUnlocked: { type: integer, format: int32, description: Słowa złożone wyłącznie z opanowanych znaków. }
         wordsLearned:  { type: integer, format: int32 }
+        charactersTotal:    { type: integer, format: int32 }
+        charactersUnlocked: { type: integer, format: int32, description: Postacie z imieniem i nazwiskiem z opanowanych znaków. }
+        charactersLearned:  { type: integer, format: int32 }
         dueNow:        { type: integer, format: int32, description: Liczba elementów czekających na powtórkę. }
         answersTotal:  { type: integer, format: int64 }
         accuracyLast7Days:
@@ -699,7 +814,19 @@ components:
         unlocked: { type: boolean, description: Czy wszystkie znaki słowa są już opanowane. }
         stats:
           type: array
-          description: Po jednym wpisie na każdy ćwiczony typ (PL_TO_WORD, WORD_TO_ROMAJI).
+          description: Po jednym wpisie na każdy ćwiczony typ (PL_TO_WORD, WORD_TO_ROMAJI, WORD_TO_ROMAJI_TYPED).
+          items: { $ref: '#/components/schemas/ExerciseStats' }
+
+    CharacterProgress:
+      type: object
+      required: [character, mastery, unlocked, stats]
+      properties:
+        character: { $ref: '#/components/schemas/Character' }
+        mastery:   { $ref: '#/components/schemas/Mastery' }
+        unlocked:  { type: boolean, description: Czy wszystkie znaki imienia i nazwiska są już opanowane. }
+        stats:
+          type: array
+          description: Po jednym wpisie na każdy ćwiczony typ (NAME_TO_ROMAJI_TYPED).
           items: { $ref: '#/components/schemas/ExerciseStats' }
 
     Confusion:
@@ -709,6 +836,6 @@ components:
         exerciseType: { $ref: '#/components/schemas/ExerciseType' }
         prompt:       { type: string, description: Treść pytania, examples: [nu] }
         expected:     { type: string, description: Poprawna odpowiedź, examples: [ぬ] }
-        chosen:       { type: string, description: Wybrana błędna odpowiedź, examples: [め] }
+        chosen:       { type: string, description: Wybrana lub wpisana błędna odpowiedź, examples: [め] }
         count:        { type: integer, format: int32, description: Ile razy wystąpiła ta pomyłka. }
         lastAt:       { type: string, format: date-time }

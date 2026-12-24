@@ -11,6 +11,8 @@ Flyway, które realizują ten schemat: [02-architektura-backend.md](02-architekt
 | `KANA_TO_ROMAJI`   | znak hiragany (`か`)     | 3–4 sylaby w romaji             | znak          |
 | `PL_TO_WORD`       | słowo po polsku (`kot`)  | 2–3 słowa w hiraganie (`ねこ`, `いぬ`, …) | słowo |
 | `WORD_TO_ROMAJI`   | słowo w hiraganie (`ねこ`) | 2–3 zapisy w romaji (`neko`, `neto`, …) | słowo |
+| `WORD_TO_ROMAJI_TYPED` | słowo lub zwrot (`これ は ねこ です`) | wpisywana (`kore wa neko desu`) | słowo |
+| `NAME_TO_ROMAJI_TYPED` | nazwisko i imię postaci (`くろさき いちご`) | wpisywana (`Kurosaki Ichigo`) | postać |
 
 Do tego dochodzi **śledzenie postępów**: co umiem, co mi sprawia problem i **z czym konkretnie mi się myli**
 (np. `ぬ` ↔ `め`, `さ` ↔ `ち`, `shi` ↔ `chi`).
@@ -95,7 +97,8 @@ erDiagram
 | kana       | text unique | `ねこ` |
 | romaji        | text | Hepburn, długie samogłoski jako `ou`: `neko`, `ojiisan`, `chikatetsu` |
 | romaji_kunrei | text | Kunrei, ta sama zasada dla długich samogłosek: `neko`, `oziisan`, `tikatetu` |
-| romaji_alt    | text[] | inne akceptowane warianty (na przyszłość, tryb wpisywania) |
+| romaji_alt    | text[] | inne warianty akceptowane przy wpisywaniu (np. `mizu wo kudasai`) |
+| is_phrase  | bool | zwrot z kilku słów rozdzielonych spacją; tylko w `WORD_TO_ROMAJI_TYPED` |
 | difficulty | smallint 1–5 | |
 | notes      | text | np. "は jako partykuła czyta się *wa*" |
 
@@ -120,6 +123,20 @@ Pozwala **odblokowywać tylko te słowa, których wszystkie znaki już znam**, o
 | kana_id  | FK kana | |
 
 **`topic`** + **`word_topic`**: kategorie słówek (zwierzęta, jedzenie, liczby, …), relacja wiele-do-wielu.
+
+**`anime_series`** (`id`, `name`) i **`anime_character`**: postacie z anime, osobny rodzaj elementu nauki.
+
+| kolumna       | typ | opis |
+|---------------|-----|------|
+| id            | serial PK | |
+| series_id     | FK anime_series | |
+| family_kana   | text null | nazwisko (null = postać ma tylko imię) |
+| given_kana    | text | imię |
+| romaji        | text | Hepburn, kolejność japońska: `Kurosaki Ichigo` |
+| romaji_kunrei | text | `Kurosaki Itigo` |
+
+`question` i `user_progress` wskazują na postać kolumną `character_id`; `CHECK` pilnuje, że ustawiony jest
+dokładnie jeden z `kana_id`, `word_id`, `character_id`.
 
 ### 4.2 Użytkownik i historia
 
@@ -152,6 +169,7 @@ Pytania (z opcjami) powstają przy starcie sesji; kolumny odpowiedzi (`is_correc
 | word_id          | FK word null | …albo słowo (CHECK: dokładnie jedno) |
 | is_correct       | bool null | null = jeszcze bez odpowiedzi |
 | chosen_option_id | FK question_option null | null = pominięte / timeout |
+| answer_text      | text null | wpisana odpowiedź (tylko `WORD_TO_ROMAJI_TYPED`); null = pominięte |
 | response_ms      | int | czas odpowiedzi: wolna poprawna odpowiedź też świadczy o słabym opanowaniu |
 | answered_at      | timestamptz null | |
 
@@ -190,11 +208,14 @@ Pytania (z opcjami) powstają przy starcie sesji; kolumny odpowiedzi (`is_correc
 
 ## 5. DDL (PostgreSQL), szkic
 
+Obowiązujący schemat to migracje w `src/main/resources/db/migration/` (np. postacie z anime: `V9`).
+
 ```sql
 CREATE TYPE script_t        AS ENUM ('HIRAGANA', 'KATAKANA');
 CREATE TYPE kana_category_t AS ENUM ('BASIC', 'DAKUTEN', 'HANDAKUTEN', 'YOON');
 CREATE TYPE similarity_t    AS ENUM ('VISUAL', 'PHONETIC');
-CREATE TYPE exercise_type   AS ENUM ('ROMAJI_TO_KANA', 'KANA_TO_ROMAJI', 'PL_TO_WORD', 'WORD_TO_ROMAJI');
+CREATE TYPE exercise_type   AS ENUM ('ROMAJI_TO_KANA', 'KANA_TO_ROMAJI', 'PL_TO_WORD', 'WORD_TO_ROMAJI', 'WORD_TO_ROMAJI_TYPED',
+                                     'NAME_TO_ROMAJI_TYPED');
 CREATE TYPE distractor_t    AS ENUM ('RANDOM', 'SIMILAR', 'SAME_ROW', 'GENERATED');
 
 -- ===== dane referencyjne =====
@@ -228,7 +249,9 @@ CREATE TABLE word (
     romaji_kunrei text     NOT NULL,  -- Kunrei, ta sama zasada
     romaji_alt    text[]   NOT NULL DEFAULT '{}',
     difficulty  smallint NOT NULL DEFAULT 1 CHECK (difficulty BETWEEN 1 AND 5),
-    notes       text
+    notes       text,
+    is_phrase   boolean  NOT NULL DEFAULT false,
+    CHECK (is_phrase = (kana LIKE '% %'))
 );
 
 CREATE TABLE word_translation (
@@ -288,6 +311,8 @@ CREATE TABLE question (
     chosen_option_id bigint,       -- FK dodany niżej (cykl)
     response_ms      int,
     answered_at      timestamptz,
+    answer_text      text,         -- wpisana odpowiedź
+    CHECK (answer_text IS NULL OR (exercise_type = 'WORD_TO_ROMAJI_TYPED' AND chosen_option_id IS NULL)),
     CHECK (num_nonnulls(kana_id, word_id) = 1),
     CHECK ((exercise_type IN ('ROMAJI_TO_KANA','KANA_TO_ROMAJI')) = (kana_id IS NOT NULL)),
     CHECK ((answered_at IS NULL) = (is_correct IS NULL)),
@@ -407,12 +432,11 @@ WHERE NOT EXISTS (
 - **Małe `っ`** podwaja następną spółgłoskę: `きって` → `kitte`; przed `ち` w Hepburnie `tch`
   (`まっちゃ` → `matcha`, Kunrei `mattya`).
 - **`ん` przed samogłoską lub `y`** zapisujemy z apostrofem: `きんえん` → `kin'en`.
-- Partykuły `は`/`へ`/`を` czytane jako `wa`/`e`/`o` dotyczą raczej zwrotów niż pojedynczych słów,
-  więc na start je pomijamy.
+- **Zwroty:** słowa rozdziela spacja, a partykuły `は`/`へ`/`を` stoją osobno i czyta się je `wa`/`e`/`o`.
+  Wariant `wo` jest w `romaji_alt`.
 
 ## 9. Na później (poza zakresem MVP)
 
 - Katakana (już przewidziana w `script`).
-- Tryb wpisywania odpowiedzi (wykorzysta `romaji_alt`).
 - Audio (kolumna `audio_url` w `kana` / `word`).
 - Algorytm SM-2 zamiast Leitnera (dodatkowa kolumna `ease_factor` w `user_progress`).

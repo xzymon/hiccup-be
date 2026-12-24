@@ -9,13 +9,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.xzymon.hiccup.catalog.CatalogService;
+import com.xzymon.hiccup.catalog.CharacterItem;
 import com.xzymon.hiccup.catalog.KanaItem;
 import com.xzymon.hiccup.catalog.WordItem;
 import com.xzymon.hiccup.catalog.domain.Script;
 import com.xzymon.hiccup.common.ApiException;
 import com.xzymon.hiccup.common.ExerciseType;
+import com.xzymon.hiccup.common.ItemKind;
 import com.xzymon.hiccup.generated.model.AnswerResultDto;
 import com.xzymon.hiccup.generated.model.SessionDto;
 import com.xzymon.hiccup.generated.model.SessionPageDto;
@@ -94,9 +97,13 @@ public class QuizService {
 				.totalItems(found.getTotalElements());
 	}
 
-	/** {@code optionId} = null oznacza pominięcie pytania (liczone jako błąd). */
+	/**
+	 * Odpowiedzią jest {@code optionId} albo, w ćwiczeniach z wpisywaniem, {@code text}. Brak odpowiedzi
+	 * oznacza pominięcie pytania (liczone jako błąd).
+	 */
 	@Transactional
-	public AnswerResultDto answer(int userId, long sessionId, long questionId, Long optionId, int responseMs) {
+	public AnswerResultDto answer(int userId, long sessionId, long questionId, Long optionId, String text,
+			int responseMs) {
 		QuizSession session = lock(userId, sessionId);
 		Question question = session.getQuestions().stream()
 				.filter(q -> q.getId() == questionId)
@@ -108,12 +115,21 @@ public class QuizService {
 		if (question.isAnswered()) {
 			throw ApiException.conflict("Na to pytanie już odpowiedziano.");
 		}
-		QuestionOption chosen = optionId == null ? null : question.getOptions().stream()
-				.filter(o -> o.getId().equals(optionId))
-				.findFirst()
-				.orElseThrow(() -> ApiException.badRequest("Opcja %d nie należy do tego pytania.".formatted(optionId)));
 		Instant now = now();
-		question.answer(chosen, responseMs, now);
+		if (question.getExerciseType().isTyped()) {
+			if (optionId != null) {
+				throw ApiException.badRequest("Na to pytanie odpowiada się tekstem (text), a nie opcją.");
+			}
+			String typed = TypedRomaji.clean(text);
+			question.answerText(typed, typed != null && TypedRomaji.matches(typed, acceptedRomaji(question)),
+					responseMs, now);
+		}
+		else {
+			if (text != null) {
+				throw ApiException.badRequest("Na to pytanie odpowiada się opcją (optionId), a nie tekstem.");
+			}
+			question.answer(findOption(question, optionId), responseMs, now);
+		}
 		progress.record(userId, question.getExerciseType(), question.getItemId(), question.getCorrect(), responseMs, now);
 		return mapper.toResult(question);
 	}
@@ -133,7 +149,11 @@ public class QuizService {
 	private Map<ExerciseType, List<Integer>> candidates(int userId, List<ExerciseType> types, SessionConfig config) {
 		Map<ExerciseType, List<Integer>> result = new EnumMap<>(ExerciseType.class);
 		for (ExerciseType type : types) {
-			result.put(type, type.isAboutKana() ? kanaIds(config) : wordIds(userId, config));
+			result.put(type, switch (type.itemKind()) {
+				case KANA -> kanaIds(config);
+				case WORD -> wordIds(userId, type, config);
+				case CHARACTER -> characterIds(userId, config);
+			});
 		}
 		return result;
 	}
@@ -145,12 +165,36 @@ public class QuizService {
 				.toList();
 	}
 
-	private List<Integer> wordIds(int userId, SessionConfig config) {
+	private List<Integer> wordIds(int userId, ExerciseType type, SessionConfig config) {
 		Set<Integer> learnedKana = progress.learnedKanaIds(userId);
-		return catalog.words().stream()
+		return (type.allowsPhrases() ? catalog.words() : catalog.singleWords()).stream()
 				.filter(w -> config.topicIds().isEmpty() || w.topicIds().stream().anyMatch(config.topicIds()::contains))
 				.filter(w -> config.includeLockedWords() || learnedKana.containsAll(w.kanaIds()))
 				.map(WordItem::id)
+				.toList();
+	}
+
+	private List<String> acceptedRomaji(Question question) {
+		if (question.getExerciseType().itemKind() == ItemKind.CHARACTER) {
+			return List.of(catalog.charactersById().get(question.getCharacterId()).romaji());
+		}
+		WordItem word = catalog.wordsById().get(question.getWordId());
+		return Stream.concat(Stream.of(word.romaji()), word.romajiAlt().stream()).toList();
+	}
+
+	private static QuestionOption findOption(Question question, Long optionId) {
+		return optionId == null ? null : question.getOptions().stream()
+				.filter(o -> o.getId().equals(optionId))
+				.findFirst()
+				.orElseThrow(() -> ApiException.badRequest("Opcja %d nie należy do tego pytania.".formatted(optionId)));
+	}
+
+	private List<Integer> characterIds(int userId, SessionConfig config) {
+		Set<Integer> learnedKana = progress.learnedKanaIds(userId);
+		return catalog.characters(null).stream()
+				.filter(c -> config.seriesIds().isEmpty() || config.seriesIds().contains(c.series().id()))
+				.filter(c -> config.includeLockedWords() || learnedKana.containsAll(c.kanaIds()))
+				.map(CharacterItem::id)
 				.toList();
 	}
 

@@ -57,10 +57,15 @@ public class Question {
 
 	private Integer wordId;
 
+	private Integer characterId;
+
 	@Column(name = "is_correct")
 	private Boolean correct;
 
 	private Long chosenOptionId;
+
+	/** Wpisana odpowiedź (ćwiczenia z wpisywaniem). */
+	private String answerText;
 
 	private Integer responseMs;
 
@@ -76,17 +81,20 @@ public class Question {
 		this.ordinal = ordinal;
 		this.userId = session.getUserId();
 		this.exerciseType = exerciseType;
-		if (exerciseType.isAboutKana()) {
-			this.kanaId = itemId;
-		}
-		else {
-			this.wordId = itemId;
+		switch (exerciseType.itemKind()) {
+			case KANA -> this.kanaId = itemId;
+			case WORD -> this.wordId = itemId;
+			case CHARACTER -> this.characterId = itemId;
 		}
 	}
 
-	/** Id znaku albo słowa, zależnie od typu ćwiczenia. */
+	/** Id znaku, słowa albo postaci, zależnie od typu ćwiczenia. */
 	public int getItemId() {
-		return exerciseType.isAboutKana() ? kanaId : wordId;
+		return switch (exerciseType.itemKind()) {
+			case KANA -> kanaId;
+			case WORD -> wordId;
+			case CHARACTER -> characterId;
+		};
 	}
 
 	public void addOption(AnswerOption option) {
@@ -104,7 +112,17 @@ public class Question {
 	/** Zapisuje odpowiedź; {@code chosen} = null oznacza pominięcie (błąd). */
 	public void answer(QuestionOption chosen, int responseMs, Instant now) {
 		this.chosenOptionId = chosen == null ? null : chosen.getId();
-		this.correct = chosen != null && chosen.isCorrect();
+		complete(chosen != null && chosen.isCorrect(), responseMs, now);
+	}
+
+	/** Zapisuje wpisaną odpowiedź; {@code text} = null oznacza pominięcie (błąd). */
+	public void answerText(String text, boolean correct, int responseMs, Instant now) {
+		this.answerText = text;
+		complete(correct, responseMs, now);
+	}
+
+	private void complete(boolean correct, int responseMs, Instant now) {
+		this.correct = correct;
 		this.responseMs = responseMs;
 		this.answeredAt = now;
 	}

@@ -7,9 +7,11 @@ import java.util.List;
 import java.util.Objects;
 
 import com.xzymon.hiccup.catalog.CatalogService;
+import com.xzymon.hiccup.catalog.CharacterItem;
 import com.xzymon.hiccup.catalog.KanaItem;
 import com.xzymon.hiccup.catalog.WordItem;
 import com.xzymon.hiccup.common.ExerciseType;
+import com.xzymon.hiccup.generated.model.AnswerModeDto;
 import com.xzymon.hiccup.generated.model.AnswerResultDto;
 import com.xzymon.hiccup.generated.model.ExerciseTypeDto;
 import com.xzymon.hiccup.generated.model.FeedbackDto;
@@ -58,7 +60,8 @@ class SessionMapper {
 		return new AnswerResultDto()
 				.correct(question.getCorrect())
 				.chosenOptionId(question.getChosenOptionId())
-				.correctOptionId(question.getCorrectOption().getId())
+				.correctOptionId(question.getExerciseType().isTyped() ? null : question.getCorrectOption().getId())
+				.answerText(question.getAnswerText())
 				.feedback(feedback(question));
 	}
 
@@ -86,6 +89,7 @@ class SessionMapper {
 				.id(question.getId())
 				.ordinal(question.getOrdinal())
 				.exerciseType(ExerciseTypeDto.valueOf(question.getExerciseType().name()))
+				.answerMode(question.getExerciseType().isTyped() ? AnswerModeDto.TEXT : AnswerModeDto.CHOICE)
 				.prompt(prompt(question))
 				.promptKind(promptKind(question.getExerciseType()))
 				.optionKind(optionKind(question.getExerciseType()))
@@ -96,7 +100,8 @@ class SessionMapper {
 	}
 
 	private MistakeDto toMistake(Question question) {
-		String chosenLabel = question.getOptions().stream()
+		boolean typed = question.getExerciseType().isTyped();
+		String chosenLabel = typed ? question.getAnswerText() : question.getOptions().stream()
 				.filter(o -> Objects.equals(o.getId(), question.getChosenOptionId()))
 				.findFirst()
 				.map(o -> label(question, o))
@@ -106,7 +111,8 @@ class SessionMapper {
 				.exerciseType(ExerciseTypeDto.valueOf(question.getExerciseType().name()))
 				.prompt(prompt(question))
 				.chosenLabel(chosenLabel)
-				.correctLabel(label(question, question.getCorrectOption()))
+				.correctLabel(typed ? feedback(question).getRomaji()
+						: label(question, question.getCorrectOption()))
 				.feedback(feedback(question));
 	}
 
@@ -115,7 +121,8 @@ class SessionMapper {
 			case ROMAJI_TO_KANA -> kana(question.getKanaId()).romaji();
 			case KANA_TO_ROMAJI -> kana(question.getKanaId()).glyph();
 			case PL_TO_WORD -> word(question.getWordId()).primaryTranslation();
-			case WORD_TO_ROMAJI -> word(question.getWordId()).kana();
+			case WORD_TO_ROMAJI, WORD_TO_ROMAJI_TYPED -> word(question.getWordId()).kana();
+			case NAME_TO_ROMAJI_TYPED -> character(question.getCharacterId()).kana();
 		};
 	}
 
@@ -125,13 +132,14 @@ class SessionMapper {
 			case KANA_TO_ROMAJI -> kana(option.getOptionKanaId()).romaji();
 			case PL_TO_WORD -> word(option.getOptionWordId()).kana();
 			case WORD_TO_ROMAJI -> option.getOptionText();
+			case WORD_TO_ROMAJI_TYPED, NAME_TO_ROMAJI_TYPED -> throw new IllegalArgumentException("Pytanie bez opcji");
 		};
 	}
 
 	private static TextKindDto promptKind(ExerciseType type) {
 		return switch (type) {
 			case ROMAJI_TO_KANA -> TextKindDto.ROMAJI;
-			case KANA_TO_ROMAJI, WORD_TO_ROMAJI -> TextKindDto.KANA;
+			case KANA_TO_ROMAJI, WORD_TO_ROMAJI, WORD_TO_ROMAJI_TYPED, NAME_TO_ROMAJI_TYPED -> TextKindDto.KANA;
 			case PL_TO_WORD -> TextKindDto.POLISH;
 		};
 	}
@@ -139,18 +147,27 @@ class SessionMapper {
 	private static TextKindDto optionKind(ExerciseType type) {
 		return switch (type) {
 			case ROMAJI_TO_KANA, PL_TO_WORD -> TextKindDto.KANA;
-			case KANA_TO_ROMAJI, WORD_TO_ROMAJI -> TextKindDto.ROMAJI;
+			case KANA_TO_ROMAJI, WORD_TO_ROMAJI, WORD_TO_ROMAJI_TYPED, NAME_TO_ROMAJI_TYPED -> TextKindDto.ROMAJI;
 		};
 	}
 
-	/** Kunrei tylko wtedy, gdy różni się od Hepburna; tłumaczenia tylko dla słówek. */
+	/** Kunrei tylko wtedy, gdy różni się od Hepburna; tłumaczenia tylko dla słówek, seria tylko dla postaci. */
 	private FeedbackDto feedback(Question question) {
-		if (question.getExerciseType().isAboutKana()) {
-			KanaItem kana = kana(question.getKanaId());
-			return feedback(kana.glyph(), kana.romaji(), kana.romajiKunrei());
-		}
-		WordItem word = word(question.getWordId());
-		return feedback(word.kana(), word.romaji(), word.romajiKunrei()).translations(word.translations());
+		return switch (question.getExerciseType().itemKind()) {
+			case KANA -> {
+				KanaItem kana = kana(question.getKanaId());
+				yield feedback(kana.glyph(), kana.romaji(), kana.romajiKunrei());
+			}
+			case WORD -> {
+				WordItem word = word(question.getWordId());
+				yield feedback(word.kana(), word.romaji(), word.romajiKunrei()).translations(word.translations());
+			}
+			case CHARACTER -> {
+				CharacterItem character = character(question.getCharacterId());
+				yield feedback(character.kana(), character.romaji(), character.romajiKunrei())
+						.series(character.series().name());
+			}
+		};
 	}
 
 	private static FeedbackDto feedback(String kana, String romaji, String kunrei) {
@@ -163,6 +180,10 @@ class SessionMapper {
 
 	private WordItem word(int id) {
 		return catalog.wordsById().get(id);
+	}
+
+	private CharacterItem character(int id) {
+		return catalog.charactersById().get(id);
 	}
 
 	private static List<ExerciseTypeDto> types(QuizSession session) {
