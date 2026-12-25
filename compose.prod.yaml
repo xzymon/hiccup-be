@@ -1,4 +1,4 @@
-# Tryb produkcyjny: gotowy obraz aplikacji + baza, bez budowania. Opis: RUNNING.md
+# PROD: gotowy obraz aplikacji + baza, bez budowania. Opis: PROD.md
 name: hiccup-prod
 
 services:
@@ -39,6 +39,14 @@ services:
       retries: 6
       start_period: 60s
       start_interval: 2s
+    networks:
+      default: # baza
+      hiccup-prod:
+        aliases: [hiccup-backend] # pod tą nazwą szuka go frontend
+
+networks:
+  hiccup-prod:
+    external: true # wspólna dla trzech projektów: docker network create hiccup-prod
 
 volumes:
   db:

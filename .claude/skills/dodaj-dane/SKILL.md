@@ -74,7 +74,7 @@ powtórek robi `generuj.py`: nie pisz migracji ręcznie. Format list użytkownik
 Krótko, po polsku: nazwa migracji, tabela dodanych pozycji (kana, romaji, polski) do przejrzenia, nowe kategorie i serie,
 a osobno to, co pominięto, poprawiono lub rozstrzygnięto domysłem. Dla postaci dodaj tabelę plików obrazków ze skryptu
 (użytkownik wrzuca je do `hiccup-images/images/`) i napisz, że README tamtego katalogu jest uzupełnione. Na koniec:
-dane pojawią się po `./gradlew bootRun`, a na produkcji po wdrożeniu wg `DEPLOYMENT.md`.
+dane pojawią się po `./gradlew bootRun`, a na produkcji po wdrożeniu wg `PROD.md`.
 
 ## Poprawki
 

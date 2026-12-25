@@ -14,15 +14,15 @@ Frontend: osobne repozytorium `hiccup-frontend`.
 
 ## Uruchomienie
 
-Szczegóły (sama baza, WAR, zmienne środowiskowe, problemy): [RUNNING.md](RUNNING.md).
-Wdrożenie nowej wersji na produkcję: [DEPLOYMENT.md](DEPLOYMENT.md).
+| Wariant | Do czego | Dane | API |
+|---------|----------|------|-----|
+| [PROD](PROD.md) | używanie aplikacji | trwałe | http://localhost:8087/api |
+| [TEST](TEST.md) | próba nowej wersji na kopii PROD | kopia PROD, trwałe | http://localhost:8097/api |
+| [DEV](DEV.md) | praca nad kodem w kontenerach | od zera, znikają | http://localhost:8080/api |
+| [LOCAL](LOCAL.md) | praca nad kodem bez kontenerów | od zera, znikają | http://localhost:8080/api |
+
+PROD, TEST i jeden z wariantów DEV/LOCAL mogą działać równocześnie.
+Wszystkie zajmowane porty: [docs/00-przeglad.md](docs/00-przeglad.md#6-porty-na-komputerze).
+
+Testy: `./gradlew test` (wymagany Docker).
 Dodawanie słówek i postaci z anime: [dane/README.md](dane/README.md).
-
-Potrzebny jest Docker (PostgreSQL z `compose.yaml` i testy). JDK 25 Gradle pobierze sam.
-
-```bash
-./gradlew bootRun
-# API: http://localhost:8080/api, Swagger UI: http://localhost:8080/swagger-ui.html
-
-./gradlew test
-```

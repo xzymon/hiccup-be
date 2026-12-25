@@ -11,7 +11,7 @@ Schemat bazy: [01-baza-danych.md](01-baza-danych.md). Kontrakt API: [`api/hiccup
 | Framework  | Spring Boot 4.x (najnowsza stabilna) | dokładną wersję sprawdzić przy generowaniu projektu na start.spring.io |
 | ORM        | Hibernate 7 (przez Spring Data JPA) | `ddl-auto: validate`, schemat zarządzany przez migracje |
 | Migracje   | Flyway | pliki SQL (patrz 4.5) |
-| Baza       | PostgreSQL (najnowszy stabilny) | lokalnie w Dockerze (`compose.yaml`) |
+| Baza       | PostgreSQL (najnowszy stabilny) | w Dockerze; w wariancie LOCAL tymczasowa, bez kontenera |
 | Kontrakt API | OpenAPI 3.1, plik YAML | **API-first**: najpierw YAML, z niego generowany kod |
 | Konfiguracja | `application.yml` + profile (`dev`, `test`) | |
 | Build      | Gradle (Groovy DSL, `build.gradle`) | wersje zależności w `gradle/libs.versions.toml`, Gradle Wrapper w repo |
@@ -34,9 +34,11 @@ hiccup-backend/
 ├── .claude/skills/dodaj-dane/ # generator migracji z tych list
 ├── build.gradle
 ├── settings.gradle
-├── compose.yaml               # PostgreSQL do developmentu
+├── compose.dev.yaml           # DEV: baza w pamięci + aplikacja
+├── compose.test.yaml          # TEST: jak PROD, na kopii danych
+├── scripts/                   # baza dla LOCAL, tworzenie TEST z PROD
 ├── Dockerfile                # obraz aplikacji (budowanie w kontenerze)
-├── compose.prod.yaml         # tryb produkcyjny: baza + gotowy obraz aplikacji
+├── compose.prod.yaml         # PROD: baza + gotowy obraz aplikacji
 ├── CLAUDE.md
 └── README.md
 ```
@@ -217,18 +219,20 @@ src/main/resources/db/migration/
 ## 5. Uruchomienie lokalne
 
 ```bash
-./gradlew bootRun     # sam podniesie PostgreSQL z compose.yaml (spring-boot-docker-compose)
+scripts/local-db.sh   # tymczasowy PostgreSQL, osobny terminal
+./gradlew bootRun
 # → API: http://localhost:8080/api, Swagger UI: http://localhost:8080/swagger-ui.html
 ```
+
+Szczegóły: [LOCAL.md](../LOCAL.md), w kontenerach: [DEV.md](../DEV.md). W obu wariantach baza po zatrzymaniu znika.
 
 ## 6. Wdrożenie
 
 Backend działa produkcyjnie jako dwa kontenery z `compose.prod.yaml`: PostgreSQL i aplikacja z gotowego
-obrazu `hiccup-backend` (patrz [RUNNING.md](../RUNNING.md),
-aktualizacja: [DEPLOYMENT.md](../DEPLOYMENT.md)).
+obrazu `hiccup-backend` (instrukcja: [PROD.md](../PROD.md)). Nową wersję sprawdzamy najpierw na kopii danych: [TEST.md](../TEST.md).
 
-Frontend i backend są w osobnych repozytoriach i budowane osobno. Docelowo oba pod **jednym originem**:
-reverse proxy (np. nginx) serwuje statyczny build Angulara i przekazuje `/api/**` do backendu.
+Frontend i backend są w osobnych repozytoriach i budowane osobno. Oba są pod **jednym originem**:
+nginx z obrazu frontendu serwuje statyczny build Angulara i przekazuje `/api/**` do backendu.
 Dzięki temu nie trzeba konfigurować CORS, a sesja w ciasteczku (etap 2 logowania) działa bez kombinowania.
 
 Jeśli kiedyś frontend miałby być pod innym originem, backend potrzebuje konfiguracji CORS
@@ -236,7 +240,7 @@ Jeśli kiedyś frontend miałby być pod innym originem, backend potrzebuje konf
 
 ## 7. Kolejność prac (backend)
 
-1. Szkielet projektu (Gradle, Spring Boot, `compose.yaml`), generowanie kodu z kontraktu.
+1. Szkielet projektu (Gradle, Spring Boot), generowanie kodu z kontraktu.
 2. Flyway: schemat + kana + pary podobnych znaków.
 3. `RomajiConverter` z testami jednostkowymi.
 4. Katalog: `/api/kana`, `/api/words`, `/api/topics`.

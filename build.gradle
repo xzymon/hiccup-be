@@ -30,7 +30,6 @@ dependencies {
 	compileOnly libs.lombok
 	annotationProcessor libs.lombok
 	developmentOnly libs.spring.boot.devtools
-	developmentOnly libs.spring.boot.docker.compose
 	runtimeOnly libs.postgresql
 	providedRuntime libs.spring.boot.starter.tomcat.runtime
 

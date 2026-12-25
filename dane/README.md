@@ -5,7 +5,7 @@
 3. Przejrzyj tabelkę, którą dostaniesz. Gotowa migracja będzie w `src/main/resources/db/migration/`.
 
 Dane pojawią się w aplikacji po jej ponownym uruchomieniu, a na produkcji po wdrożeniu
-([DEPLOYMENT.md](../DEPLOYMENT.md)). Przerobiona lista trafia do `dane/dodane/`.
+([PROD.md](../PROD.md)). Przerobiona lista trafia do `dane/dodane/`.
 
 ## Jak pisać listę
 

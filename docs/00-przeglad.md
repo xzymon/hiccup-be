@@ -139,7 +139,28 @@ sequenceDiagram
 
 Szczegóły (pola, walidacja, kody błędów): `api/hiccup-api.yaml`.
 
-## 6. Kolejność prac
+## 6. Porty na komputerze
+
+Wszystkie porty całej grupy `hiccup-*` (backend, frontend, obrazki), dostępne tylko z tego komputera (`127.0.0.1`):
+
+| Port | PROD | TEST | DEV | LOCAL |
+|------|------|------|-----|-------|
+| 4200 | – | – | frontend | frontend |
+| 5477 | – | – | baza | baza (bez kontenera) |
+| 8080 | – | – | backend | backend (bez kontenera) |
+| 8086 | frontend | – | – | – |
+| 8087 | backend | – | – | – |
+| 8088 | – | – | obrazki | obrazki (kontener DEV) |
+| 8096 | – | frontend | – | – |
+| 8097 | – | backend | – | – |
+
+- Baza i obrazki w PROD i TEST nie mają portu na komputerze: widać je tylko w sieci Dockera.
+- Po restarcie komputera sam wstaje tylko PROD (8086, 8087). Pozostałe porty są zajęte dopiero po uruchomieniu wariantu.
+- DEV i LOCAL używają tych samych portów, więc działają zamiennie; kontener z obrazkami jest dla nich wspólny.
+- Porty PROD można zmienić w `.env`: `HICCUP_PORT` w backendzie, `HICCUP_FE_PORT` we frontendzie.
+- Porty są ustawione w plikach `compose.*.yaml`; po ich zmianie popraw też tę tabelę.
+
+## 7. Kolejność prac
 
 1. Backend: szkielet, Flyway (schemat + kana), `RomajiConverter` z testami, katalog.
 2. Backend: quiz dla znaków (`ROMAJI_TO_KANA`, `KANA_TO_ROMAJI`) + zapis postępu.

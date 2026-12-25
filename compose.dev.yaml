@@ -1,0 +1,57 @@
+# DEV: aplikacja + baza w pamięci. Opis: DEV.md
+name: hiccup-be-dev
+
+services:
+  postgres:
+    image: 'postgres:18-alpine'
+    environment:
+      POSTGRES_DB: hiccup
+      POSTGRES_USER: hiccup
+      POSTGRES_PASSWORD: hiccup
+    ports:
+      - '127.0.0.1:5477:5432'
+    tmpfs:
+      - /var/lib/postgresql # dane w pamięci: znikają po zatrzymaniu
+    healthcheck:
+      # -h: podczas inicjalizacji serwer słucha tylko na gnieździe, a nie po TCP
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'hiccup', '-d', 'hiccup']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+      start_interval: 1s
+
+  app:
+    image: 'hiccup-backend:dev' # inny tag niż PROD (latest), żeby DEV go nie nadpisał
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hiccup
+      DB_PASSWORD: hiccup
+      TZ: Europe/Warsaw
+    ports:
+      - '127.0.0.1:8080:8080'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/api/topics']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 2s
+    networks:
+      default:
+      hiccup-dev:
+        aliases: [hiccup-backend] # pod tą nazwą szuka go frontend
+    develop:
+      # `up --watch`: zmiana w tych plikach przebudowuje obraz i podmienia aplikację; baza działa dalej
+      watch:
+        - { action: rebuild, path: ./src }
+        - { action: rebuild, path: ./api }
+        - { action: rebuild, path: ./build.gradle }
+        - { action: rebuild, path: ./gradle/libs.versions.toml }
+
+networks:
+  hiccup-dev:
+    external: true # wspólna dla trzech projektów: docker network create hiccup-dev
